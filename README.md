@@ -33,13 +33,15 @@ design in favour of a much smaller build tethered to the phone.
 - [docs/spec.md](docs/spec.md): requirements, architecture, firmware and app plan
 - [docs/bom.md](docs/bom.md): bill of materials
 - [docs/wiring.md](docs/wiring.md): EE04 pin map and mic wiring
+- [docs/bench-test.md](docs/bench-test.md): step-by-step bench bring-up, with test sketches in `firmware/bench/`
 - [enclosure/](enclosure/README.md): 3D-printed case, 51 × 91 × 14.6 mm (draft)
 
 ## Repo layout
 
 ```
 docs/        specs, BOM, wiring
-firmware/    (next) ESP32-S3 firmware
+firmware/    bench/ test sketches T1-T8; main firmware next
+tools/       rec_to_wav.py (saves mic test clips)
 app/         (later) iPhone app
 enclosure/   3D-printed case (OpenSCAD + STL)
 ```
