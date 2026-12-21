@@ -108,9 +108,10 @@ One custom GATT service:
 
 ## 6. Size budget
 
-Known: the panel is 79.0 × 36.7 × 1.05 mm. The EE04 board outline, its component
-height and the battery size are **to be measured**. The enclosure is designed after
-that. A thin pouch cell (e.g. 4–6 mm thick) sits behind the board.
+The EE04 board is 41.2 × 80.0 mm (from Seeed's KiCad file) and has no mounting
+holes. The panel is 79.0 × 36.7 × 1.05 mm. Enclosure v0.2 is **51.1 × 91.3 × 14.6 mm**,
+or 54.9 × 95.1 × 17.6 mm with the TPU bumper; see `enclosure/README.md`.
+Component heights and the battery are still estimates.
 
 ## 7. Milestones
 
@@ -126,8 +127,10 @@ that. A thin pouch cell (e.g. 4–6 mm thick) sits behind the board.
 
 ## 8. Open questions
 
-1. Which EE04 pins are free for the mic? GPIO8 / GPIO41 / GPIO42 are candidates.
-   Confirm on the schematic (see wiring.md).
+1. ~~Which EE04 pins are free for the mic?~~ Answered from the KiCad files: GPIO8
+   (D9), GPIO41 and GPIO42 (via J4). C64 and C65 must be removed (see wiring.md).
 2. Does Seeed_GFX2 drive the Waveshare 2.9" raw panel, or is GxEPD2 needed?
    The answer depends on the panel's driver IC revision.
 3. EE04 sleep current with the battery switch on: measure it.
+4. The PMIC's I2C isn't wired to the XIAO, so the firmware can't see "charging".
+   Detect USB power another way (e.g. USB CDC connected), or live without it.

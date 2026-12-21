@@ -33,7 +33,7 @@ design in favour of a much smaller build tethered to the phone.
 - [docs/spec.md](docs/spec.md): requirements, architecture, firmware and app plan
 - [docs/bom.md](docs/bom.md): bill of materials
 - [docs/wiring.md](docs/wiring.md): EE04 pin map and mic wiring
-- `enclosure/`: will be redone for the EE04 once its board outline is confirmed
+- [enclosure/](enclosure/README.md): 3D-printed case, 51 × 91 × 14.6 mm (draft)
 
 ## Repo layout
 
@@ -41,5 +41,5 @@ design in favour of a much smaller build tethered to the phone.
 docs/        specs, BOM, wiring
 firmware/    (next) ESP32-S3 firmware
 app/         (later) iPhone app
-enclosure/   (next) 3D-printed case for the EE04 build
+enclosure/   3D-printed case (OpenSCAD + STL)
 ```
