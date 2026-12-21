@@ -77,7 +77,7 @@ i2s_std_gpio_config_t gpio = {
 
 | From | To |
 |---|---|
-| Panel FPC (24-pin) | Seeed 24-pin adapter → FFC extension → EE04 J2 (24-pin). **Jumper on 24-pin** |
+| 5.83" panel FPC (24-pin) | EE04 J2 (24-pin), directly, or through Seeed's 24-pin adapter + FFC extension if the tail is short or the angle is awkward. **Jumper on 24-pin** |
 | LiPo (JST-PH 2.0) | EE04 J3 (**check polarity with a multimeter first**) |
 | Antenna | XIAO U.FL |
 | USB-C | Charging + flashing |

@@ -1,13 +1,17 @@
-// T3 - Display: Waveshare 2.9" 296x128 B/W raw panel on the EE04 24-pin connector.
+// T3 - Display: Waveshare 5.83" 648x480 B/W raw panel on the EE04 24-pin connector.
 // Library: GxEPD2 (Library Manager, by Jean-Marc Zingg) + Adafruit GFX (installed with it).
 //
-// Waveshare has shipped this panel with different driver chips. If the screen stays
-// blank or shows noise, change PANEL below and try the next one.
-//   1 = GxEPD2_290_T94_V2  (Waveshare 2.9" V2, SSD1680)   <- try first
+// Panel makers ship the same size with different driver chips. If the screen stays
+// blank or shows noise, change PANEL below and try the next one for your panel.
+//   5.83" 648x480 (the panel in this build)
+//   5 = GxEPD2_583_T8            (GDEW0583T8, EK79655/GD7965; Waveshare 5.83" V2)  <- try first
+//   6 = GxEPD2_583_GDEQ0583T31   (GDEQ0583T31, UC8179)
+//   2.9" 296x128 (earlier design; kept so the spare panel can still be tested)
+//   1 = GxEPD2_290_T94_V2  (Waveshare 2.9" V2, SSD1680)
 //   2 = GxEPD2_290_T94     (GDEM029T94, SSD1680)
 //   3 = GxEPD2_290_BS      (DEPG0290BS)
 //   4 = GxEPD2_290         (old V1, IL3820)
-#define PANEL 1
+#define PANEL 5
 
 #include <SPI.h>
 #include <GxEPD2_BW.h>
@@ -23,7 +27,11 @@
 #define EPD_MOSI 9
 #define EPD_PWR  43   // drives a load switch: HIGH = panel powered
 
-#if PANEL == 1
+#if PANEL == 5
+GxEPD2_BW<GxEPD2_583_T8, GxEPD2_583_T8::HEIGHT> display(GxEPD2_583_T8(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
+#elif PANEL == 6
+GxEPD2_BW<GxEPD2_583_GDEQ0583T31, GxEPD2_583_GDEQ0583T31::HEIGHT> display(GxEPD2_583_GDEQ0583T31(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
+#elif PANEL == 1
 GxEPD2_BW<GxEPD2_290_T94_V2, GxEPD2_290_T94_V2::HEIGHT> display(GxEPD2_290_T94_V2(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
 #elif PANEL == 2
 GxEPD2_BW<GxEPD2_290_T94, GxEPD2_290_T94::HEIGHT> display(GxEPD2_290_T94(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
@@ -33,8 +41,14 @@ GxEPD2_BW<GxEPD2_290_BS, GxEPD2_290_BS::HEIGHT> display(GxEPD2_290_BS(EPD_CS, EP
 GxEPD2_BW<GxEPD2_290, GxEPD2_290::HEIGHT> display(GxEPD2_290(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
 #endif
 
+#if PANEL >= 5
+const int ROT = 0;                        // 5.83" is natively landscape, 648 x 480
+#else
+const int ROT = 1;                        // 2.9" turned to landscape, 296 x 128
+#endif
+
 void drawTestScreen(const char *line3) {
-  display.setRotation(1);                 // landscape, 296 x 128
+  display.setRotation(ROT);
   display.setFullWindow();
   display.firstPage();
   do {
@@ -52,8 +66,22 @@ void drawTestScreen(const char *line3) {
     // corner markers: all four must be visible
     display.fillRect(2, display.height() - 12, 10, 10, GxEPD_BLACK);
     display.fillRect(display.width() - 12, display.height() - 12, 10, 10, GxEPD_BLACK);
-    // grey-scale check bars (dither)
-    for (int x = 150; x < 290; x += 2) display.drawFastVLine(x, 92, 20, GxEPD_BLACK);
+    // dither check bars: fine lines should look grey, evenly
+    int bx = display.width() / 2, bw = display.width() / 2 - 10;
+    for (int x = bx; x < bx + bw; x += 2) display.drawFastVLine(x, 92, 20, GxEPD_BLACK);
+#if PANEL >= 5
+    // big screen only: text sizes for the meeting UI, and a sample task list
+    display.setFont(&FreeSansBold12pt7b);
+    display.setCursor(8, 160);
+    display.print("Today  -  Mon 21 Dec");
+    display.setFont(&FreeSans9pt7b);
+    const char *rows[] = {"[ ] Call the bank", "[ ] Send slides to Omar", "[x] Buy milk",
+                          "10:00  Design review", "14:30  1:1"};
+    for (int i = 0; i < 5; i++) { display.setCursor(16, 195 + i * 28); display.print(rows[i]); }
+    display.drawLine(8, 340, display.width() - 8, 340, GxEPD_BLACK);
+    display.setCursor(16, 370);
+    display.print("REC 00:42:17   level |||||||      BLE ok");
+#endif
   } while (display.nextPage());
 }
 
@@ -69,6 +97,7 @@ void setup() {
 
   SPI.begin(EPD_SCK, -1, EPD_MOSI, EPD_CS);
   display.init(115200, true, 2, false);   // serial diag on, initial refresh, 2 ms reset pulse
+  Serial.printf("Panel %d: %u x %u\n", PANEL, display.epd2.WIDTH, display.epd2.HEIGHT);
 
   uint32_t t = millis();
   drawTestScreen("Full refresh OK?");

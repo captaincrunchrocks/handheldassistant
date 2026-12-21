@@ -1,5 +1,12 @@
 # Enclosure v0.2: EE04 build (draft)
 
+> **Obsolete for the current design.** This v0.2 case was drawn around the 2.9"
+> panel. The project now uses the 5.83" 648×480 panel (125.4 × 99.5 mm), so the
+> case grows to about 133 × 108 × 15 mm. Enclosure v0.3 will be drawn after the
+> bench tests, from the real panel, FPC and mic measurements. The files below are
+> kept for reference: the board coordinates, control positions and print notes
+> carry over.
+
 The board outline and the positions of the USB-C, buttons, reset, power switch and
 FPC connectors are taken from **Seeed's EE04 V1.2 KiCad PCB file**. Component
 heights, the panel's active-area offset, the battery and the mic breakout are

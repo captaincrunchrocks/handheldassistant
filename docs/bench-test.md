@@ -10,12 +10,16 @@ If a stage fails, you then know exactly which part or joint is at fault.
 | 1 | Visual inspection, jumper | — | No |
 | 2 | USB, flashing, PSRAM | `T1_hello` | No |
 | 3 | 3 buttons | `T2_buttons` | No |
-| 4 | e-paper display | `T3_display` | No |
-| 5 | Battery: polarity, voltage, charging | `T4_battery` | No |
+| 4 | e-paper display (5.83") | `T3_display` | No |
+| 5 | Battery: polarity, voltage, charging (**when you have the battery**) | `T4_battery` | No |
 | 6 | Mic pins: rework + pin check | `T5_pins` | **Yes**: remove C64, C65 |
 | 7 | Microphone: level + recordings | `T6_mic` + `tools/rec_to_wav.py` | **Yes**: 5 wires |
 | 8 | Bluetooth to the iPhone | `T7_ble` | No |
-| 9 | Current draw: awake, BLE, sleep | `T8_power` | No |
+| 9 | Current draw: awake, BLE, sleep (**when you have the battery**) | `T8_power` | No |
+| 10 | Meeting recording: 1 h stream to the Pi 4B / laptop | `T9_meeting` + `tools/meeting_recv.py` | No |
+
+**No new parts are needed.** Stages 5 and 9 need the LiPo, which you'll buy later.
+Skip them for now; every other stage runs on USB power.
 
 Sketches are in `firmware/bench/`. Write the results in the log at the end of this
 manual (§ Results log).
@@ -35,6 +39,8 @@ manual (§ Results log).
 | 30 AWG wire, Kapton tape | Mic wiring |
 | Anti-static: touch a grounded metal object before handling boards | ESD protection |
 | iPhone with **nRF Connect** (free, Nordic Semiconductor) | Stage 8 |
+| Pi 4B or a laptop with Bluetooth, Python 3 + `bleak` | Stage 10 (stands in for the iPhone app) |
+| A flat board or large book to rest the 5.83" panel on | Stage 4 onwards |
 
 ### Arduino IDE setup
 
@@ -109,6 +115,13 @@ then RST.
 
 ## Stage 4: e-paper display (`T3_display`)
 
+The panel is the 5.83" 648×480 (125 × 100 mm glass). It's larger and easier to crack
+than a small panel, so:
+- keep it **flat on a book or board** the whole time, face up on a soft cloth;
+- never lift it by one corner, and never let it hang by its FPC tail;
+- tape the panel down (masking tape on the edges, not on the viewing area) so it
+  can't slide off while you work on the board.
+
 1. **Unplug USB.** Never connect or disconnect the FPC with the board powered.
 2. Connect the panel:
    - Open the EE04's **24-pin** FPC latch (flip the dark bar up gently).
@@ -117,22 +130,31 @@ then RST.
    - Close the latch.
    - If the panel's tail is too short or the angle is awkward, use Seeed's
      24-pin adapter + extension cable from the EE04 box.
-3. Put the panel face up on a soft cloth. The glass is thin: don't press on it or
-   bend the tail sharply at the glass edge.
-4. Plug in USB, upload `T3_display`, Serial Monitor at 115200.
+3. Don't press on the glass or bend the tail sharply at the glass edge.
+4. Check `#define PANEL 5` at the top of `T3_display`. Plug in USB, upload,
+   Serial Monitor at 115200. It should print `Panel 5: 648 x 480`.
 
 ✅ **Pass:**
 - The panel flashes a few times (normal), then shows "Handheld Assistant", a
-  border, two corner squares and a striped bar.
+  border, two corner squares, a striped bar, and a sample "Today" list with a
+  "REC" line at the bottom.
+- The sample list is readable from across a table (1–1.5 m). This checks the
+  9 pt font size for meeting use.
 - "partial 1/5 … 5/5" updates in place, without the full flashing.
 - After the sketch ends, the image **stays**. e-paper keeps its image with no
   power.
-- Record the full and partial refresh times from the Serial Monitor.
+- Record the full and partial refresh times from the Serial Monitor. GxEPD2's
+  own figures are about 4.2 s full / 1.6 s partial for PANEL 5, and about
+  1.2 s / 0.5 s for PANEL 6.
 
-❌ **Blank, noise, or only half drawn:** Waveshare has made this panel with
-different driver chips. Change `#define PANEL 1` to 2, then 3, then 4, uploading
-each time. Record which number works. Also re-check the jumper and FPC
-orientation.
+❌ **Blank, noise, or only half drawn:** 5.83" panels are made with two different
+driver chips. Change `#define PANEL 5` to `6`, upload, and record which works.
+Also re-check the jumper (24-pin) and the FPC orientation.
+
+❌ **Image shifted, or parts missing at one edge:** the driver is close but wrong;
+try the other PANEL number.
+
+(PANEL 1–4 are for the old 2.9" panel, if you want to test a spare.)
 
 ---
 
@@ -287,6 +309,7 @@ EE04:
 | 3 | A mixed sentence, e.g. "remind me بكرة الساعة ٣ to call the bank" | 20 cm |
 | 4 | Sentence 1 | 50 cm |
 | 5 | Sentence 1 with a TV or street noise in the background | 20 cm |
+| 6 | Two people talking normally, as in a meeting | 1–2 m, board on the table |
 
 5. Listen to each clip on the computer.
 
@@ -354,6 +377,84 @@ use, e.g. 23.5 h asleep + 0.5 h awake per day.
 
 ---
 
+## Stage 10: meeting recording (`T9_meeting` + `tools/meeting_recv.py`)
+
+This proves the "record a whole meeting" path before any phone app exists. The Pi
+4B (or any laptop with Bluetooth) plays the iPhone's part. The device records
+continuously, compresses to 8 KB/s and streams over BLE. If the link drops, it
+holds up to ~8 min in PSRAM and sends it when the receiver reconnects.
+
+Needs: Stage 7 passed (mic works), Stage 8 passed (BLE works), the antenna
+connected.
+
+### 10a. Set up the receiver (Pi 4B)
+
+1. On the Pi (Raspberry Pi OS; Bluetooth is built in), in a terminal:
+   ```bash
+   python3 -m venv ~/ha-venv
+   ```
+   ```bash
+   ~/ha-venv/bin/pip install bleak
+   ```
+2. Copy `tools/meeting_recv.py` to the Pi (or clone the repo there).
+
+On a laptop, `pip install bleak` is enough. On macOS, allow Bluetooth access for
+the terminal app when asked.
+
+### 10b. Short test (2 minutes)
+
+1. Set `GAIN` in `T9_meeting` to the value that worked in Stage 7. Upload it. The
+   Serial Monitor (115200) prints `advertising as HA-Meeting`.
+2. On the Pi:
+   ```bash
+   ~/ha-venv/bin/python meeting_recv.py
+   ```
+   It should print `Connected. MTU = …`. The MTU must be at least 169.
+3. Press **KEY0** on the board. The Pi prints `>> recording to meeting_….wav`, then
+   a line every 5 s with packets received, KB/s, lost and late counts.
+4. Talk for 2 minutes. Press **KEY0** again. The Pi prints `>> saved: …`.
+5. Play the WAV.
+
+✅ **Pass:** about 8.1 KB/s average, `lost 0`, and the audio sounds like Stage 7.
+
+❌ **`MTU = 23`** (or anything under 169): packets won't fit. Update the Pi
+(`sudo apt update && sudo apt full-upgrade`) and try again. If it persists,
+note it, because the iPhone app will negotiate its own MTU.
+
+### 10c. Out-of-range test
+
+1. Start a meeting (KEY0) with the receiver running.
+2. Carry the board out of range (or switch the Pi's Bluetooth off for 1–2 minutes)
+   while talking.
+3. Come back. The Pi reconnects by itself. The status lines show `backlog=…`
+   climbing while you're away and falling back to 0 after you return. Late packets
+   are counted as `late`.
+4. Stop the meeting and play the WAV across the gap.
+
+✅ **Pass:** after the reconnect, `lost 0` and the speech from the time you were
+away is in the file.
+
+### 10d. Full meeting (1 hour)
+
+1. Put the board on a table where a real meeting (or a podcast from a speaker 1–2 m
+   away) is happening. The Pi or laptop can be in the next room, if it's in range.
+2. Run for **1 hour**, then stop.
+3. Record from the Pi's output: total minutes, packets lost, packets late, any
+   disconnects. Record `heap=` from the device's status line at the start and the
+   end (it should stay flat).
+4. Listen to a few minutes from the start, middle and end. Optionally run Whisper
+   on the Pi or laptop over a 5-minute excerpt to judge whether speakers 1–2 m
+   away are transcribable.
+
+✅ **Pass:** 60 min of audio, < 0.1 % lost (fewer than 180 of 180 000 packets),
+free heap steady, and voices across the table are understandable.
+
+❌ **Voices across the table too quiet:** raise `GAIN` (try 8). If that makes it
+noisy, note it: mic placement and the case's mic port are design questions for
+enclosure v0.3.
+
+---
+
 ## What's proven at the end
 
 | Function | Stage |
@@ -366,9 +467,11 @@ use, e.g. 23.5 h asleep + 0.5 h awake per day.
 | Audio capture quality | 7 |
 | Phone link | 8 |
 | Power budget | 9 |
+| Whole-meeting streaming + dropout recovery | 10 |
 
-Next: firmware milestone M3, real screens from a JSON file. Then M4, sending a
-clip to the phone over BLE.
+Next: firmware milestone M3, real screens (Today, Tasks, Calendar, Meeting) from a
+JSON file. Then enclosure v0.3 around the 5.83" panel, using the measurements from
+this bench.
 
 ---
 
@@ -381,9 +484,10 @@ Copy this into a new file, `docs/bench-results.md`, and fill it in.
 | 1 Inspection | | ☐ pass ☐ fail | Jumper on 24-pin: ☐ |
 | 2 T1 hello | | ☐ ☐ | PSRAM: ___ KB, Flash: ___ MB |
 | 3 Buttons | | ☐ ☐ | |
-| 4 Display | | ☐ ☐ | Working PANEL = ___ ; full ___ ms ; partial ___ ms |
+| 4 Display | | ☐ ☐ | Working PANEL = ___ ; full ___ ms ; partial ___ ms ; readable at ___ m |
 | 5 Battery | | ☐ ☐ | Meter ___ V vs sketch ___ V ; charging rise ☐ |
 | 6 Rework + pins | | ☐ ☐ | J4 pin 1 marked: ☐ |
-| 7 Mic | | ☐ ☐ | GAIN used: ___ ; clip quality: |
+| 7 Mic | | ☐ ☐ | GAIN used: ___ ; clip quality: ; meeting-distance clip: |
 | 8 BLE | | ☐ ☐ | Burst ___ KB/s ; range ___ m |
 | 9 Power | | ☐ ☐ | Idle ___ mA ; BLE ___ mA ; sleep ___ µA |
+| 10 Meeting | | ☐ ☐ | MTU ___ ; KB/s ___ ; 1 h: lost ___ / late ___ ; reconnect OK ☐ ; heap start ___ end ___ |
