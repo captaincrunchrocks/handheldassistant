@@ -21,6 +21,20 @@ struct EventItem: Codable, Identifiable, Hashable {
     var deleted: Bool
 }
 
+/// An action item Claude found in a meeting. It becomes a task only when accepted
+/// (in the app, or by asking Claude); taskId is then the task's id.
+struct ActionItem: Codable, Hashable {
+    var title: String
+    var due: String
+    var owner: String
+    var taskId: String
+    var accepted: Bool { !taskId.isEmpty }
+    enum CodingKeys: String, CodingKey {
+        case title, due, owner
+        case taskId = "task_id"
+    }
+}
+
 struct MeetingItem: Codable, Identifiable, Hashable {
     let id: String
     var title: String
@@ -28,10 +42,24 @@ struct MeetingItem: Codable, Identifiable, Hashable {
     var endedAt: String
     var summary: String
     var decisions: [String]
+    var actionItems: [ActionItem]
     var deleted: Bool
     enum CodingKeys: String, CodingKey {
         case id, title, summary, decisions, deleted
-        case startedAt = "started_at", endedAt = "ended_at"
+        case startedAt = "started_at", endedAt = "ended_at", actionItems = "action_items"
+    }
+
+    // Lenient: meetings saved by an older hub have no action_items.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt) ?? ""
+        endedAt = try c.decodeIfPresent(String.self, forKey: .endedAt) ?? ""
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        decisions = try c.decodeIfPresent([String].self, forKey: .decisions) ?? []
+        actionItems = try c.decodeIfPresent([ActionItem].self, forKey: .actionItems) ?? []
+        deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
     }
 }
 
@@ -74,4 +102,13 @@ struct ScreenDoc: Codable {
 
 struct IngestResult: Codable {
     let reply: String
+    let transcript: String?      // what the hub heard or was sent
+}
+
+/// GET /health. connector = the hub has a public HTTPS host set, so claude.ai can reach it.
+struct HubHealth: Codable {
+    let ok: Bool
+    let rev: Int
+    let stt: Bool
+    let connector: Bool?
 }

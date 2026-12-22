@@ -41,11 +41,18 @@ SCHEMA = {
                 "location": _s}}},
         "meeting": {
             "type": "object", "additionalProperties": False,
-            "required": ["title", "summary", "decisions"],
+            "required": ["title", "summary", "decisions", "action_items"],
             "properties": {
                 "title": _s,
                 "summary": {**_s, "description": "empty for a push-to-talk clip"},
-                "decisions": {"type": "array", "items": _s}}},
+                "decisions": {"type": "array", "items": _s},
+                "action_items": {"type": "array", "items": {
+                    "type": "object", "additionalProperties": False,
+                    "required": ["title", "due", "owner"],
+                    "properties": {
+                        "title": _s,
+                        "due": {**_s, "description": "ISO 8601 local date or datetime, or empty string"},
+                        "owner": {**_s, "description": "who agreed to do it, as named in the meeting, or empty"}}}}}},
         "reply": {**_s, "description": "one short line for the e-ink screen confirming what was done"},
     },
 }
@@ -60,9 +67,11 @@ Rules:
 - Something with a fixed time and place, or a meeting with people, is an event.
   Something to do is a task. When a task has a deadline, put it in due.
 - Only mark an existing task done when the speaker clearly says it is finished; use its id.
-- For a meeting transcript, fill meeting.title, meeting.summary (5-10 lines) and
-  meeting.decisions, and add every action item that the speaker (the device owner)
-  or the group agreed to as a task. For a push-to-talk clip leave meeting fields empty.
+- For a meeting transcript, fill meeting.title, meeting.summary (5-10 lines),
+  meeting.decisions and meeting.action_items (every action item agreed, with who took it).
+  Action items are suggestions the owner accepts later, so do NOT also put them in
+  add_tasks; use add_tasks in a meeting only when the speaker says "add this to my list".
+  For a push-to-talk clip leave meeting fields empty.
 - If nothing actionable was said, return empty lists and say so in reply.
 - reply is shown on a small e-ink screen: one line, under 70 characters."""
 
@@ -116,6 +125,9 @@ def apply(store, result: dict, kind: str, transcript: str, source: str,
         meeting = store.create("meetings", {
             "title": m.get("title", ""), "summary": m.get("summary", ""),
             "decisions": m.get("decisions", []), "transcript": transcript,
+            "action_items": [{"title": a["title"], "due": a.get("due", ""),
+                              "owner": a.get("owner", ""), "task_id": ""}
+                             for a in m.get("action_items", []) if a.get("title")],
             "started_at": started_at, "ended_at": ended_at,
             "action_task_ids": [t["id"] for t in added]})
     return {"reply": result.get("reply", ""), "tasks_added": added,

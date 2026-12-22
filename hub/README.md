@@ -33,8 +33,14 @@ on the display. `get_screen` shows Claude exactly what the display shows.
 | Tool | Kind |
 |---|---|
 | `list_tasks`, `list_events`, `list_meetings`, `get_meeting`, `search`, `get_screen` | read only |
-| `add_task`, `update_task`, `complete_task`, `add_event`, `update_event`, `pin_to_screen` | write |
+| `add_task`, `update_task`, `complete_task`, `add_event`, `update_event`, `pin_to_screen`, `accept_action_item` | write |
 | `delete_task`, `delete_event`, `unpin` | delete (marked destructive, so Claude asks first) |
+
+Meeting action items are **suggestions**: the hub stores them on the meeting and they
+become tasks only when accepted, with the app's *Add* button
+(`POST /api/meetings/{id}/items/{index}` with `{"accept": true}`, or `false` to undo) or by
+asking Claude (`accept_action_item`). `GET /health` also reports `connector: true` once
+`HUB_PUBLIC_HOST` is set; the app shows that on its Device tab.
 
 ## Run it
 

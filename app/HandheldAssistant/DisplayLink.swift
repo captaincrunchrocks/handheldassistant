@@ -15,6 +15,11 @@ final class DisplayLink: NSObject, ObservableObject {
     @Published var connected = false
     @Published var lastStatus = ""
     @Published var recording: ClipKind?
+    @Published var recordingSince: Date?
+    /// When a status line from the remote last arrived (it sends one every 2 s through the
+    /// display), and its backlog, e.g. "0.0s". Linked = heard from in the last few seconds.
+    @Published var remoteSeen: Date?
+    @Published var remoteBacklog = ""
 
     /// True once the screen characteristic is known, so pushes can be written.
     var ready: Bool { chars[Self.screen] != nil }
@@ -63,12 +68,18 @@ final class DisplayLink: NSObject, ObservableObject {
 
     private func handleStatus(_ text: String) {
         lastStatus = text
+        remoteSeen = Date()
+        if let r = text.range(of: #"\(([0-9.]+s)\)"#, options: .regularExpression) {
+            remoteBacklog = text[r].trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+        }
         if text.hasPrefix("start") {
             recording = text.contains("mode=meeting") ? .meeting : .ptt
+            recordingSince = Date()
             clip = ClipRecorder()
             clipStart = Date()
         } else if text.hasPrefix("stop"), let kind = recording, let c = clip {
             recording = nil
+            recordingSince = nil
             clip = nil
             // Late packets from the backlog may still be on their way; the firmware sends the
             // backlog before the next clip, so a short grace period is enough for push-to-talk.
@@ -108,6 +119,7 @@ extension DisplayLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         connected = false
         chars = [:]
+        remoteSeen = nil
         c.connect(p)          // pending connect: iOS reconnects when the display is back in range
     }
 

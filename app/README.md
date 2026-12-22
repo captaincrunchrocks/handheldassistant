@@ -1,4 +1,4 @@
-# iPhone app — draft (v0.1, not compiled yet)
+# iPhone app — draft (v0.2, not compiled yet)
 
 SwiftUI + CoreBluetooth. **This draft was written without Xcode and has not been
 built.** Expect a few compile fixes on first open. It shows the shape of the app and
@@ -13,7 +13,11 @@ the protocol, not a finished product.
    text to the hub; meetings, or everything if *Transcribe on the hub* is on, go to
    the hub as WAV (`/api/audio`, faster-whisper).
 4. The hub's Claude call turns text into tasks / events / meeting notes.
-5. Every 30 s (and on pull-to-refresh) it syncs from the hub, so changes Claude made
+5. Shows the last clip (what was heard and what was done), meeting notes whose action
+   items you accept with *Add*, a preview of the e-ink, and whether the remote, hub and
+   Claude connector are reachable. The layout follows the mockup:
+   https://claude.ai/artifact/8LNvmmoVoVx7UKrCksDcA3 (private to its owner).
+6. Every 30 s (and on pull-to-refresh) it syncs from the hub, so changes Claude made
    through the connector appear here, and pushes the Today screen to the display
    **only when its text changed** (each push is a visible e-ink refresh).
 
@@ -49,7 +53,7 @@ Cloudflare/Tailscale HTTPS address you don't need it, and the app also works awa
 | File | |
 |---|---|
 | `HandheldAssistantApp.swift` | app entry |
-| `ContentView.swift` | Today (tasks + calendar), Meetings, Device/settings |
+| `ContentView.swift` | Today (last clip, pin, calendar, tasks), Meetings (live banner, notes, action items), Device (e-ink preview, links, hub, connector, log) |
 | `DisplayLink.swift` | CoreBluetooth central for the EE04: audio, status, start/stop, screen push |
 | `IMADecoder.swift` | packet decode, gap fill, WAV writer |
 | `Transcriber.swift` | Apple Speech on a WAV file |

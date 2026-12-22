@@ -147,16 +147,18 @@ Python, one process (`python app.py`, port 8787). Setup in `hub/README.md`.
 - **REST** (bearer `HUB_TOKEN`), for the app and the Pi tools: `/api/sync`,
   `/api/screen`, `POST /api/{tasks,events,pins}`, `PATCH`/`DELETE
   /api/{table}/{id}`, `POST /api/transcript` (text), `POST /api/audio` (WAV, when
-  the hub transcribes).
+  the hub transcribes), `POST /api/meetings/{id}/items/{n}` (accept or undo an
+  action item).
 - **Extraction:** one Claude call per clip or meeting, with structured JSON output:
   `add_tasks`, `complete_task_ids`, `add_events`, `meeting {title, summary,
-  decisions}` and a one-line `reply` for the e-ink. Titles stay in the language
+  decisions, action_items}` and a one-line `reply` for the e-ink. A meeting's action
+  items are stored as suggestions and become tasks only when accepted. Titles stay in the language
   spoken.
-- **MCP connector** at `/mcp/<HUB_MCP_SECRET>` (Streamable HTTP), 15 tools:
+- **MCP connector** at `/mcp/<HUB_MCP_SECRET>` (Streamable HTTP), 16 tools:
   - read: `list_tasks`, `list_events`, `list_meetings`, `get_meeting`, `search`,
     `get_screen`
   - write: `add_task`, `update_task`, `complete_task`, `add_event`,
-    `update_event`, `pin_to_screen`
+    `update_event`, `pin_to_screen`, `accept_action_item`
   - delete: `delete_task`, `delete_event`, `unpin`
 
   Added in claude.ai as a custom connector, *"what did we decide in this morning's

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS meetings (
   id TEXT PRIMARY KEY, title TEXT DEFAULT '', started_at TEXT DEFAULT '', ended_at TEXT DEFAULT '',
   transcript TEXT DEFAULT '', summary TEXT DEFAULT '', decisions TEXT DEFAULT '[]',
-  action_task_ids TEXT DEFAULT '[]', created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
+  action_task_ids TEXT DEFAULT '[]', action_items TEXT DEFAULT '[]', created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pins (
   id TEXT PRIMARY KEY, text TEXT NOT NULL, source TEXT DEFAULT '', expires_at TEXT DEFAULT '',
   created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
@@ -40,9 +40,13 @@ CREATE INDEX IF NOT EXISTS pins_rev ON pins(rev);
 TABLES = {
     "tasks": ["title", "notes", "due", "priority", "done", "done_at", "source"],
     "events": ["title", "start", "end", "location", "notes", "source"],
-    "meetings": ["title", "started_at", "ended_at", "transcript", "summary", "decisions", "action_task_ids"],
+    "meetings": ["title", "started_at", "ended_at", "transcript", "summary", "decisions", "action_task_ids",
+                 "action_items"],
     "pins": ["text", "source", "expires_at"],
 }
+
+
+JSON_FIELDS = ("decisions", "action_task_ids", "action_items")
 
 
 def now_utc() -> str:
@@ -60,6 +64,10 @@ class Store:
         self.lock = threading.Lock()
         with self.lock:
             self.db.executescript(SCHEMA)
+            # databases made before action items existed
+            cols = {r[1] for r in self.db.execute("PRAGMA table_info(meetings)")}
+            if "action_items" not in cols:
+                self.db.execute("ALTER TABLE meetings ADD COLUMN action_items TEXT DEFAULT '[]'")
             self.db.execute("INSERT OR IGNORE INTO meta VALUES ('rev', '0')")
             self.db.commit()
 
@@ -79,7 +87,7 @@ class Store:
         for k in ("done", "deleted"):
             if k in d:
                 d[k] = bool(d[k])
-        for k in ("decisions", "action_task_ids"):
+        for k in JSON_FIELDS:
             if k in d and isinstance(d[k], str):
                 d[k] = json.loads(d[k] or "[]")
         return d
@@ -91,7 +99,7 @@ class Store:
     def create(self, table: str, fields: dict[str, Any]) -> dict[str, Any]:
         cols = TABLES[table]
         data = {k: fields[k] for k in cols if k in fields and fields[k] is not None}
-        for k in ("decisions", "action_task_ids"):
+        for k in JSON_FIELDS:
             if k in data and not isinstance(data[k], str):
                 data[k] = json.dumps(data[k], ensure_ascii=False)
         id_ = fields.get("id") or new_id()
@@ -115,7 +123,7 @@ class Store:
         if table == "tasks" and "done" in data:
             data["done"] = 1 if data["done"] else 0
             data["done_at"] = now_utc() if data["done"] else ""
-        for k in ("decisions", "action_task_ids"):
+        for k in JSON_FIELDS:
             if k in data and not isinstance(data[k], str):
                 data[k] = json.dumps(data[k], ensure_ascii=False)
         if self.get(table, id_) is None:
@@ -209,3 +217,26 @@ class Store:
     def pin(self, text: str, hours: float = 24, source: str = "") -> dict[str, Any]:
         exp = (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat(timespec="seconds") if hours > 0 else ""
         return self.create("pins", {"text": text, "source": source, "expires_at": exp})
+
+    # ---- meeting action items ----
+    def set_action_item(self, meeting_id: str, index: int, accept: bool) -> dict[str, Any] | None:
+        """Accept a meeting's suggested action item as a task, or take it back off the list."""
+        m = self.get("meetings", meeting_id)
+        if m is None or m["deleted"] or not 0 <= index < len(m["action_items"]):
+            return None
+        items = m["action_items"]
+        item = dict(items[index])
+        task_id = item.get("task_id", "")
+        if accept and not task_id:
+            notes = f"From meeting: {m['title']}" if m["title"] else "From a meeting"
+            if item.get("owner"):
+                notes += f" ({item['owner']})"
+            task = self.create("tasks", {"title": item["title"], "due": item.get("due", ""),
+                                         "notes": notes, "source": "meeting"})
+            item["task_id"] = task["id"]
+        elif not accept and task_id:
+            self.delete("tasks", task_id)
+            item["task_id"] = ""
+        items[index] = item
+        return self.update("meetings", meeting_id, {"action_items": items})
+

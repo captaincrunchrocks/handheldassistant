@@ -42,10 +42,25 @@ struct HubClient {
         return try await call(request("api/transcript", method: "POST", body: body), as: IngestResult.self)
     }
 
-    func sendAudio(_ wav: URL, kind: String) async throws -> IngestResult {
+    func sendAudio(_ wav: URL, kind: String, start: Date, end: Date) async throws -> IngestResult {
+        let iso = ISO8601DateFormatter()
         var r = request("api/audio", method: "POST", body: try Data(contentsOf: wav), contentType: "audio/wav")
-        r.url = r.url?.appending(queryItems: [URLQueryItem(name: "kind", value: kind)])
+        r.url = r.url?.appending(queryItems: [
+            URLQueryItem(name: "kind", value: kind),
+            URLQueryItem(name: "started_at", value: iso.string(from: start)),
+            URLQueryItem(name: "ended_at", value: iso.string(from: end))])
         return try await call(r, as: IngestResult.self)
+    }
+
+    func health() async throws -> HubHealth {
+        try await call(request("health"), as: HubHealth.self)
+    }
+
+    /// Accept a meeting's action item as a task (accept = true) or take it back off the list.
+    func setActionItem(meeting id: String, index: Int, accept: Bool) async throws -> MeetingItem {
+        let body = try JSONSerialization.data(withJSONObject: ["accept": accept])
+        return try await call(request("api/meetings/\(id)/items/\(index)", method: "POST", body: body),
+                              as: MeetingItem.self)
     }
 
     func setDone(_ id: String, _ done: Bool) async throws {
@@ -69,6 +84,12 @@ final class AppModel: ObservableObject {
     @Published var hubURL = UserDefaults.standard.string(forKey: "hubURL") ?? "http://raspberrypi.local:8787/"
     @Published var hubToken = UserDefaults.standard.string(forKey: "hubToken") ?? ""
     @Published var useHubSTT = UserDefaults.standard.bool(forKey: "useHubSTT")
+    /// The latest push-to-talk clip: what was heard and what the hub did with it.
+    struct LastClip { let at: Date; let heard: String; let reply: String }
+    @Published var lastClip: LastClip?
+    @Published var screen: ScreenDoc?            // what the e-ink should show
+    @Published var screenSynced = false          // ...and the display has it
+    @Published var health: HubHealth?
 
     let display = DisplayLink()
     private var rev = 0
@@ -83,6 +104,7 @@ final class AppModel: ObservableObject {
     init() {
         display.onReady = { [weak self] in
             self?.lastScreen = ""                // display may have rebooted: redraw it
+            self?.screenSynced = false
             Task { await self?.refresh() }
         }
         display.onClip = { [weak self] kind, clip, start, end in
@@ -100,23 +122,54 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(useHubSTT, forKey: "useHubSTT")
     }
 
+    func addTask(_ title: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        Task {
+            do { try await hub?.addTask(t) } catch { note("Add failed: \(error.localizedDescription)") }
+            await refresh()
+        }
+    }
+
+    func setDone(_ task: TaskItem, _ done: Bool) {
+        Task {
+            do { try await hub?.setDone(task.id, done) } catch { note("Update failed: \(error.localizedDescription)") }
+            await refresh()
+        }
+    }
+
+    func setActionItem(_ meeting: MeetingItem, index: Int, accept: Bool) {
+        guard let hub else { return }
+        Task {
+            do {
+                let m = try await hub.setActionItem(meeting: meeting.id, index: index, accept: accept)
+                if let i = meetings.firstIndex(where: { $0.id == m.id }) { meetings[i] = m }
+            } catch { note("Action item failed: \(error.localizedDescription)") }
+            await refresh()
+        }
+    }
+
     func note(_ s: String) { log.insert(s, at: 0); if log.count > 50 { log.removeLast() } }
 
     /// Pull changes (made here, by a voice clip, or by Claude through the connector)
     /// and push the Today screen to the display when it changed.
     func refresh() async {
-        guard let hub else { return }
+        guard let hub else { health = nil; return }
+        health = try? await hub.health()
         do {
             let s = try await hub.sync(since: rev)
             merge(&tasks, s.tasks.map { ($0.id, $0) }) { $0.deleted }
             merge(&events, s.events.map { ($0.id, $0) }) { $0.deleted }
             merge(&meetings, s.meetings.map { ($0.id, $0) }) { $0.deleted }
             rev = s.rev
-            let text = try await hub.screen().displayText
+            let doc = try await hub.screen()
+            screen = doc
+            let text = doc.displayText
             if display.ready && text != lastScreen {   // each push is a visible e-ink refresh
                 display.push(screenText: text)
                 lastScreen = text
             }
+            screenSynced = display.ready && text == lastScreen
         } catch {
             note("Sync failed: \(error.localizedDescription)")
         }
@@ -136,15 +189,18 @@ final class AppModel: ObservableObject {
             try clip.writeWAV(to: url)
             note("\(kind.rawValue): \(clip.samples.count / 16000) s, \(clip.lost) packets lost")
             let result: IngestResult
+            var heard = ""
             // Apple's file recogniser is meant for short audio; meetings go to the hub.
             if useHubSTT || kind == .meeting {
-                result = try await hub.sendAudio(url, kind: kind.rawValue)
+                result = try await hub.sendAudio(url, kind: kind.rawValue, start: start, end: end)
+                heard = result.transcript ?? ""
             } else {
-                let text = try await Transcriber.transcribe(wav: url)
-                note("Heard: \(text)")
-                result = try await hub.sendTranscript(text, kind: kind.rawValue, start: start, end: end)
+                heard = try await Transcriber.transcribe(wav: url)
+                note("Heard: \(heard)")
+                result = try await hub.sendTranscript(heard, kind: kind.rawValue, start: start, end: end)
             }
             note(result.reply)
+            if kind == .ptt { lastClip = LastClip(at: start, heard: heard, reply: result.reply) }
             await refresh()
         } catch {
             note("Clip failed: \(error.localizedDescription)")

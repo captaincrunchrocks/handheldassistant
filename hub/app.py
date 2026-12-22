@@ -135,12 +135,21 @@ def list_meetings(limit: int = 10) -> list[dict]:
 
 @mcp.tool(annotations=RO)
 def get_meeting(meeting_id: str) -> dict:
-    """One meeting with its full transcript and the tasks created from it."""
+    """One meeting with its full transcript, its suggested action items (task_id is set
+    once an item is accepted as a task) and any tasks added during it."""
     m = store.get("meetings", meeting_id)
     if not m or m["deleted"]:
         return {"error": f"no meeting {meeting_id}"}
     m["action_tasks"] = [store.get("tasks", i) for i in m["action_task_ids"]]
     return m
+
+
+@mcp.tool(annotations=WR)
+def accept_action_item(meeting_id: str, index: int, accept: bool = True) -> dict:
+    """Turn a meeting's suggested action item (0-based index in action_items) into a task,
+    or with accept=false take it back off the task list. Only do this when the user asks."""
+    m = store.set_action_item(meeting_id, index, accept)
+    return m or {"error": f"no action item {index} in meeting {meeting_id}"}
 
 
 @mcp.tool(annotations=RO)
@@ -198,7 +207,9 @@ def deny() -> JSONResponse:
 
 @mcp.custom_route("/health", methods=["GET"])
 async def health(request: Request):
-    return JSONResponse({"ok": True, "rev": store.rev(), "stt": stt.available()})
+    # connector: a public HTTPS host is configured, so claude.ai can reach /mcp/...
+    return JSONResponse({"ok": True, "rev": store.rev(), "stt": stt.available(),
+                         "connector": bool(PUBLIC_HOST)})
 
 
 @mcp.custom_route("/api/sync", methods=["GET"])
@@ -241,6 +252,20 @@ async def change(request: Request):
     return JSONResponse(row) if row else JSONResponse({"error": "not found"}, status_code=404)
 
 
+@mcp.custom_route("/api/meetings/{id}/items/{index}", methods=["POST"])
+async def action_item(request: Request):
+    """Body: {"accept": true|false}. Accept a meeting's action item as a task, or undo it."""
+    if not authed(request):
+        return deny()
+    body = await request.json()
+    try:
+        index = int(request.path_params["index"])
+    except ValueError:
+        return JSONResponse({"error": "bad index"}, status_code=400)
+    m = store.set_action_item(request.path_params["id"], index, bool(body.get("accept", True)))
+    return JSONResponse(m) if m else JSONResponse({"error": "not found"}, status_code=404)
+
+
 @mcp.custom_route("/api/transcript", methods=["POST"])
 async def transcript(request: Request):
     """Body: {"text": "...", "kind": "ptt"|"meeting", "started_at": "", "ended_at": ""}."""
@@ -253,7 +278,8 @@ async def transcript(request: Request):
 
 @mcp.custom_route("/api/audio", methods=["POST"])
 async def audio(request: Request):
-    """Raw WAV body (16 kHz mono). Query: ?kind=ptt|meeting. Needs faster-whisper on the hub."""
+    """Raw WAV body (16 kHz mono). Query: ?kind=ptt|meeting&started_at=&ended_at= (ISO 8601).
+    Needs faster-whisper on the hub."""
     if not authed(request):
         return deny()
     if not stt.available():
@@ -263,18 +289,20 @@ async def audio(request: Request):
         f.write(await request.body())
         f.flush()
         text = stt.transcribe(f.name)
-    return JSONResponse({"transcript": text, **_ingest(text, request.query_params.get("kind", "ptt"))})
+    q = request.query_params
+    return JSONResponse(_ingest(text, q.get("kind", "ptt"), q.get("started_at", ""), q.get("ended_at", "")))
 
 
 def _ingest(text: str, kind: str, started_at: str = "", ended_at: str = "") -> dict:
     if not text.strip():
-        return {"reply": "Didn't catch anything", "tasks_added": [], "tasks_done": [],
+        return {"transcript": text, "reply": "Didn't catch anything", "tasks_added": [], "tasks_done": [],
                 "events_added": [], "meeting": None}
     today = local_now().date()
     result = ex.extract(text, kind, TZ, store.tasks("open"),
                         store.events(today.isoformat(), (today + timedelta(days=14)).isoformat()))
-    return ex.apply(store, result, kind, text, source="voice" if kind == "ptt" else "meeting",
-                    started_at=started_at, ended_at=ended_at)
+    return {"transcript": text,
+            **ex.apply(store, result, kind, text, source="voice" if kind == "ptt" else "meeting",
+                       started_at=started_at, ended_at=ended_at)}
 
 
 def build_app():

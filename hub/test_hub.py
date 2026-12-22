@@ -36,12 +36,26 @@ async def main():
             check(r.status_code == 200 and "result" in r.json(), "MCP initialize")
             r = await c.post(url, headers=MH, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
             names = [t["name"] for t in r.json()["result"]["tools"]]
-            check(len(names) == 15 and "pin_to_screen" in names, f"MCP tools/list ({len(names)} tools)")
+            check(len(names) == 16 and "accept_action_item" in names, f"MCP tools/list ({len(names)} tools)")
             r = await c.post(url, headers=MH, json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
                 "name": "pin_to_screen", "arguments": {"text": "Dentist 4pm - leave by 3:30"}}})
             check(r.status_code == 200 and not r.json()["result"].get("isError"), "MCP pin_to_screen")
             scr = (await c.get("/api/screen", headers=H)).json()
             check((scr.get("pin") or {}).get("text", "").startswith("Dentist"), "pin shows on /api/screen")
+            # meeting action items: suggested, then accepted as a task, then taken back
+            import extract
+            m = extract.apply(app.store, {"add_tasks": [], "complete_task_ids": [], "add_events": [],
+                                          "meeting": {"title": "Design review", "summary": "s", "decisions": ["d"],
+                                                      "action_items": [{"title": "Send STLs", "due": "", "owner": "Hany"}]},
+                                          "reply": "ok"}, "meeting", "transcript", "meeting")["meeting"]
+            check(m["action_items"][0]["task_id"] == "", "meeting action item starts as a suggestion")
+            r = await c.post(f"/api/meetings/{m['id']}/items/0", headers=H, json={"accept": True})
+            tid2 = r.json()["action_items"][0]["task_id"]
+            tasks = (await c.get("/api/sync?since=0", headers=H)).json()["tasks"]
+            check(any(t["id"] == tid2 and t["title"] == "Send STLs" and not t["deleted"] for t in tasks), "accept makes a task")
+            r = await c.post(f"/api/meetings/{m['id']}/items/0", headers=H, json={"accept": False})
+            check(r.json()["action_items"][0]["task_id"] == "", "undo clears it")
+            check((await c.get("/health")).json()["connector"] is False, "health reports no public host")
             r = await c.post("/mcp/wrong", headers=MH, json={})
             check(r.status_code == 404, "wrong MCP path is 404")
     print("all hub tests passed")
