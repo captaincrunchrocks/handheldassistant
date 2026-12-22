@@ -21,6 +21,17 @@ If a stage fails, you then know exactly which part or joint is at fault.
 **No new parts are needed.** Stages 5 and 9 need the LiPo, which you'll buy later.
 Skip them for now; every other stage runs on USB power.
 
+**Running untethered before the LiPo arrives:** a USB power bank in the USB-C port
+works as a stand-in battery for walk-around tests (Stage 8 range, Stage 10
+out-of-range and the 1 h meeting). Limits:
+- Many power banks **switch themselves off when the load is light** (often below
+  roughly 50–100 mA). A board that's idle or asleep may draw less than that, so
+  the bank may cut out. If it does, keep the board busy (streaming) or use a bank
+  with an "always on" / low-current mode.
+- The battery-voltage reading (`T4_battery`) means nothing without a LiPo: ignore it.
+- Stage 9 (current draw) still needs the LiPo, because the meter goes in series
+  with the battery lead.
+
 Sketches are in `firmware/bench/`. Write the results in the log at the end of this
 manual (§ Results log).
 
