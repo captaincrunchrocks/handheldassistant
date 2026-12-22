@@ -12,14 +12,29 @@ If a stage fails, you then know exactly which part or joint is at fault.
 | 3 | 3 buttons | `T2_buttons` | No |
 | 4 | e-paper display (5.83") | `T3_display` | No |
 | 5 | Battery: polarity, voltage, charging (**when you have the battery**) | `T4_battery` | No |
-| 6 | Mic pins: check | `T5_pins` | No |
-| 7 | Microphone: level + recordings | `T6_mic` + `tools/rec_to_wav.py` | **Yes**: 5 wires |
+| ~~6~~ | ~~Mic pins on the EE04~~ (**parked**: the mic moved to the remote) | `T5_pins` | — |
+| ~~7~~ | ~~Microphone on the EE04~~ (**parked**) | `T6_mic` | — |
 | 8 | Bluetooth to the iPhone | `T7_ble` | No |
 | 9 | Current draw: awake, BLE, sleep (**when you have the battery**) | `T8_power` | No |
-| 10 | Meeting recording: 1 h stream to the Pi 4B / laptop | `T9_meeting` + `tools/meeting_recv.py` | No |
+| ~~10~~ | ~~Meeting stream from the EE04 mic~~ (**replaced by Stage 13**) | `T9_meeting` | — |
+| **11** | **Remote: dev board alive, flash, PSRAM, regulator** | `T1_hello` | No |
+| **12** | **Remote: mic + button, LED, level** | `R1_remote` | Breadboard or perfboard; **nothing on the XIAO** |
+| **13** | **Remote → display → Pi: push-to-talk, meeting, dropouts** | `R1_remote` + `T10_relay` + `tools/meeting_recv.py` | No |
+| **14** | **Remote on its own battery (TP4056 + 18650)** | `R1_remote` | Yes: 4 wires on the TP4056 / holder |
+| **15** | **Hub on the Pi: tests, then a real Claude extraction** | `hub/` | No |
+| **16** | **Speech-to-text: English, Egyptian Arabic, mixed** | Stage 13 clips + `hub/stt.py` | No |
+| **17** | **Claude → screen: a pin from a Claude chat shows on the e-ink** | `T10_relay` + `tools/screen_push.py` | No |
 
-**No new parts are needed.** Stages 5 and 9 need the LiPo, which you'll buy later.
-Skip them for now; every other stage runs on USB power.
+**What changed (v0.4):** the mic is no longer on the EE04. It lives in a separate
+remote (ESP32-S3 dev board + SPH0645 + one big button + 18650), so you don't talk
+at the screen and the two can sit apart. The EE04 now relays: it connects to the
+remote over Bluetooth, shows its status, and passes the audio on to the phone (or
+the Pi). That also means **no soldering on the XIAO / EE04 at all**: Stages 6 and
+7 are parked, and only the remote gets wired.
+
+**No new parts are needed** beyond the remote parts you bought. Stages 5 and 9 need the
+EE04's LiPo, which you'll buy later. Skip them for now; every other EE04 stage runs
+on USB power.
 
 **Running untethered before the LiPo arrives:** a USB power bank in the USB-C port
 works as a stand-in battery for walk-around tests (Stage 8 range, Stage 10
@@ -218,6 +233,10 @@ runs on battery alone.
 
 ## Stage 6: mic pin check (`T5_pins`): no soldering
 
+> **Parked (v0.4).** The mic now lives in the remote (Stages 11–14), so nothing is
+> soldered to the EE04. Keep this stage only in case you ever want a mic on the
+> display itself.
+
 ![Stage 6 layout: J4, C64, C65, R9, R10 and the XIAO pads](img/stage6.png)
 
 Drawn to scale from Seeed's EE04 V1.2 KiCad board file
@@ -271,6 +290,10 @@ show them the drawing above.
 ---
 
 ## Stage 7: microphone (`T6_mic`)
+
+> **Parked (v0.4).** The mic now lives in the remote (Stages 11–14), so nothing is
+> soldered to the EE04. Keep this stage only in case you ever want a mic on the
+> display itself.
 
 ### 7a. Wiring (power off)
 
@@ -392,6 +415,10 @@ use, e.g. 23.5 h asleep + 0.5 h awake per day.
 
 ## Stage 10: meeting recording (`T9_meeting` + `tools/meeting_recv.py`)
 
+> **Replaced by Stage 13.** T9 recorded from a mic on the EE04. The same receiver
+> (`meeting_recv.py`) and the same packet format are used in Stage 13, with the
+> audio now coming from the remote through `T10_relay`. Read 10a for the Pi setup.
+
 This proves the "record a whole meeting" path before any phone app exists. The Pi
 4B (or any laptop with Bluetooth) plays the iPhone's part. The device records
 continuously, compresses to 8 KB/s and streams over BLE. If the link drops, it
@@ -468,6 +495,227 @@ enclosure v0.3.
 
 ---
 
+## Stage 11: remote board bring-up (`T1_hello`)
+
+The remote is the **ESP32-S3-1N16R8 dev board** (a DevKitC-1 clone: 16 MB flash,
+8 MB OPI PSRAM, two USB-C ports).
+
+1. Arduino IDE → Tools:
+   - Board **ESP32S3 Dev Module**
+   - Flash Size **16MB (128Mb)**
+   - PSRAM **OPI PSRAM**
+   - USB CDC On Boot **Enabled** if you plug into the port marked **USB**;
+     **Disabled** if you use the one marked **COM** / UART.
+2. Upload `T1_hello` (the same sketch as Stage 2). Serial Monitor at 115200.
+3. **Regulator check (photo please).** Find the 3-pin regulator next to the
+   USB ports and read its marking:
+
+   | Marking | Means | On an 18650 (3.0–4.2 V) |
+   |---|---|---|
+   | `AMS1117-3.3` / `1117` (big SOT-223) | ~1.1 V dropout | **Browns out** below about 4.4 V in: the remote would reset on battery |
+   | `ME6211`, `HT7333`, `RT9013`, `SGM2019`, `AP2112` (small SOT-23-5) | 0.1–0.3 V dropout | Fine down to about 3.5 V |
+
+   Stage 14 depends on this. Send me the photo if the marking isn't in the table.
+
+✅ **Pass:** flash = 16 MB, PSRAM ≈ 8 MB, the regulator is identified.
+
+---
+
+## Stage 12: remote mic + button (`R1_remote`)
+
+### 12a. Wiring (USB unplugged)
+
+All on the dev board's header pins: breadboard, or Dupont jumpers to a small perfboard.
+**Nothing is soldered to the XIAO or the EE04.**
+
+| SPH0645 pin | Dev board |
+|---|---|
+| 3V | 3V3 |
+| GND | GND |
+| BCLK | GPIO4 |
+| LRCL (WS) | GPIO5 |
+| DOUT | GPIO6 |
+| SEL | GND (left channel) |
+
+| 12 mm button | Dev board |
+|---|---|
+| one leg | GPIO7 |
+| the diagonal leg | GND |
+
+Four-leg tactile switches have two pairs of legs that are always connected. Use two
+**diagonal** legs, then you can't pick a pair that's always shorted. Beep it: open
+when released, closed when pressed.
+
+### 12b. Run
+
+1. Upload `R1_remote` with the Stage 11 settings. Serial Monitor at 115200.
+2. Expect `=== R1 remote === advertising as HA-Talk`. On boot the RGB LED goes
+   dim blue, then off.
+3. **Hold** the button for a second: the LED turns **green** (push-to-talk). Release:
+   it goes off. **Tap** the button: the LED turns **red** (meeting); tap again: off.
+4. Every 2 s the Serial Monitor shows a status line like
+   `idle t=0s rms=12 backlog=0 ...`. Start a meeting and speak: `rms` should rise
+   from a quiet-room value (tens) to hundreds or thousands when you talk 30 cm away.
+5. Optional: in **nRF Connect**, connect to **HA-Talk** and enable notify on
+   **…0103** to see the same status on the phone.
+
+❌ **rms stays at 0 or a fixed value:** check BCLK/WS/DOUT aren't swapped, and SEL
+is on GND. ❌ **LED never lights:** some clones put the RGB LED on GPIO38; the
+sketch uses the board's `RGB_BUILTIN`, so the button still works. Note it in the log.
+
+✅ **Pass:** hold → green, tap → red, and rms clearly follows your voice.
+
+---
+
+## Stage 13: remote → display → Pi (`R1_remote` + `T10_relay` + `meeting_recv.py`)
+
+The full audio path: **remote** (mic, button) ─BLE→ **EE04** (relay, status on
+screen) ─BLE→ **Pi** (stands in for the iPhone).
+
+1. EE04: set `#define PANEL` in `T10_relay.ino` to the number that worked in
+   Stage 4, then upload it (board **XIAO_ESP32S3_PLUS**, PSRAM **OPI**).
+2. Power the remote. Within about 10 s the bottom strip on the e-ink should read
+   **Remote: linked**.
+3. On the Pi: `python3 tools/meeting_recv.py` (setup as in 10a; it looks for
+   **HA-Meeting**). The strip should now also read **Phone: linked**.
+
+### 13a. Push-to-talk clip
+
+Hold the remote button, say a sentence, release. The Pi prints `>> recording to …`
+then `>> saved: …`. Play the WAV. ✅ The first word is not cut off.
+
+### 13b. Meeting, 2 minutes
+
+Tap the button. The screen shows **REC 00:00**, updated every minute. Talk for
+2 minutes from 1–2 m away, then tap again. ✅ The WAV plays cleanly, and
+`lost` is 0.
+
+Also try **KEY0 on the EE04**: it starts and stops a meeting on the remote
+too.
+
+### 13c. Dropouts (both links)
+
+During a meeting:
+1. Walk the **remote** out of range for ~1 min, then come back. Audio is held in
+   the remote's PSRAM and sent late.
+2. Walk the **Pi/laptop** away (or stop `meeting_recv.py` for ~1 min, then restart
+   it). The EE04 holds the audio.
+
+✅ After each, the WAV has no gap, and the status shows the backlog draining back
+to 0. Either buffer holds about 8 minutes.
+
+### 13d. One hour
+
+A real or simulated 1-hour meeting. Record in the log: lost, late, heap at the
+start and the end (the heap should not keep falling).
+
+---
+
+## Stage 14: remote on its own battery (TP4056 + 18650)
+
+**Polarity first.** A reversed 18650 will destroy the TP4056 and can heat the cell.
+
+1. Put the cell in the holder. With the multimeter, check holder red = + (about
+   3.6–4.2 V).
+2. Look at your TP4056 module:
+   - **6 pads (B+, B−, OUT+, OUT−, IN+, IN−)** is the version with protection
+     (DW01 + 8205 chips). Use **OUT+ / OUT−** for the board. Good.
+   - **4 pads (B+, B−, + , −)** has no protection: nothing stops the cell going
+     flat below 3 V. Avoid running it flat, and tell me so we can add a low-voltage
+     cut-off in firmware.
+3. Wire (USB unplugged):
+
+   | From | To |
+   |---|---|
+   | holder + | TP4056 B+ |
+   | holder − | TP4056 B− |
+   | TP4056 OUT+ | dev board **5V** pin |
+   | TP4056 OUT− | dev board **GND** |
+
+   ⚠️ **Never plug USB into the dev board while the battery is connected**: the 5V
+   pin would back-feed the TP4056 output. Charge through the TP4056's USB-C, and
+   program with the battery unplugged (the enclosure has a gap for both).
+4. Switch on. Measure the **3V3 pin** with the cell at about 4.1 V, and again at
+   about 3.6 V (after some use):
+   - 3.25–3.35 V both times → the regulator is low-dropout; you're done.
+   - Falls well below 3.2 V, or the board resets when you talk → that's the
+     AMS1117 case (Stage 11). Options: swap the regulator for an ME6211-3.3
+     (5 solder joints on the dev board, not the XIAO), or add a small 5 V boost
+     module between the TP4056 and the 5V pin.
+5. Charge: plug USB-C into the **TP4056**. Red LED = charging, blue/green = full.
+6. Run a 1-hour meeting on battery (Stage 13d) and note the cell voltage before and
+   after.
+
+✅ **Pass:** the 3V3 pin stays ≥ 3.2 V, there are no resets during a meeting, and
+charging works.
+
+---
+
+## Stage 15: hub on the Pi (`hub/`)
+
+The hub keeps the tasks, events and meetings, runs the Claude extraction, and is
+what Claude connects to (the connector). Setup is in `hub/README.md`.
+
+1. Offline test (no network, no Claude):
+   ```bash
+   cd hub && . .venv/bin/activate && python test_hub.py
+   ```
+   ✅ It ends with `all hub tests passed`.
+2. Start the hub (`python app.py`) and check `curl localhost:8787/health`.
+3. Real extraction: send a sentence the way the phone will:
+   ```bash
+   curl -s -X POST localhost:8787/api/transcript \
+     -H "Authorization: Bearer $HUB_TOKEN" -H 'Content-Type: application/json' \
+     -d '{"text":"remind me to call Karim tomorrow at 5 and add the dentist on Thursday 11am","kind":"ptt"}'
+   ```
+   ✅ The reply lists one task (due tomorrow) and one event (Thursday 11:00, your
+   time zone), and `curl -H "Authorization: Bearer $HUB_TOKEN" localhost:8787/api/screen`
+   shows them.
+4. Try the same in Egyptian Arabic and mixed, e.g. «فكرني أكلم كريم بكرة الساعة
+   خمسة». ✅ The dates are right, and the titles are kept as spoken.
+
+---
+
+## Stage 16: speech-to-text comparison
+
+This decides where transcription runs. Record **10 clips** through Stage 13: 3
+English, 3 Egyptian Arabic, 4 mixed. Make 3 of them at meeting distance (1–2 m).
+For each, write down what you actually said.
+
+| Engine | How |
+|---|---|
+| Pi: faster-whisper | `pip install faster-whisper`, then from `hub/`: `HUB_WHISPER=small python -c "import stt; print(stt.transcribe('clip.wav'))"` (`base` is faster, `small` is more accurate) |
+| iPhone: Apple Speech | Once the app runs (`app/README.md`): it transcribes push-to-talk clips on the phone, locale ar-EG |
+
+Score each clip by hand: words wrong ÷ words said. Also check whether the extraction
+(Stage 15) still produced the right task. Record the scores in the log.
+**Decide from these numbers**, not from claims: mixed speech at a distance is the
+hard case.
+
+---
+
+## Stage 17: Claude → screen
+
+1. No hub, no Claude: with `T10_relay` running and the Pi in range,
+   ```bash
+   python3 tools/screen_push.py --text "D Tue 22 Dec\nE 09:30 Design review\nT Call Karim\nP Hello from the Pi"
+   ```
+   ✅ The top of the e-ink redraws with the date, one event, one task and a boxed pin.
+2. From the hub: `HUB_TOKEN=... python3 tools/screen_push.py --watch`.
+   Add a task with curl (Stage 15): ✅ it appears within about 10 s.
+3. From Claude: make the hub reachable over HTTPS (`hub/README.md` § Making it
+   reachable), add it in claude.ai as a custom connector, then in a chat ask
+   *"pin 'Flight moved to 18:40' to my screen"*. ✅ Claude calls `pin_to_screen`,
+   and the pin shows on the e-ink within about 10 s.
+4. Ask Claude *"what's on my list today?"* ✅ It answers from your hub (tool
+   `list_tasks` / `get_screen`).
+
+Run `meeting_recv.py` and `screen_push.py --watch` **one at a time**: the EE04 takes
+one phone connection, and both scripts want it. The iPhone app does both jobs over
+one connection.
+
+---
+
 ## What's proven at the end
 
 | Function | Stage |
@@ -476,15 +724,18 @@ enclosure v0.3.
 | User input | 3 |
 | Display + which driver | 4 |
 | Battery read + charge | 5 |
-| Free mic pins | 6 |
-| Audio capture quality | 7 |
 | Phone link | 8 |
-| Power budget | 9 |
-| Whole-meeting streaming + dropout recovery | 10 |
+| Power budget (display) | 9 |
+| Remote board, regulator | 11 |
+| Remote audio + button | 12 |
+| Remote → display → phone, push-to-talk + meeting + dropout recovery | 13 |
+| Remote battery life + charging | 14 |
+| Hub storage + Claude extraction | 15 |
+| Which speech-to-text to use (EN / AR / mixed) | 16 |
+| Claude ↔ screen in both directions | 17 |
 
-Next: firmware milestone M3, real screens (Today, Tasks, Calendar, Meeting) from a
-JSON file. Then enclosure v0.3 around the 5.83" panel, using the measurements from
-this bench.
+Next: the iPhone app on a real phone (`app/`), then print the v0.4 cases
+(`enclosure/`) and fit the parts, using the measurements from this bench.
 
 ---
 
@@ -499,8 +750,12 @@ Copy this into a new file, `docs/bench-results.md`, and fill it in.
 | 3 Buttons | | ☐ ☐ | |
 | 4 Display | | ☐ ☐ | Working PANEL = ___ ; full ___ ms ; partial ___ ms ; readable at ___ m |
 | 5 Battery | | ☐ ☐ | Meter ___ V vs sketch ___ V ; charging rise ☐ |
-| 6 Pin check | | ☐ ☐ | J4 pin 1 marked: ☐ |
-| 7 Mic | | ☐ ☐ | GAIN used: ___ ; clip quality: ; meeting-distance clip: |
 | 8 BLE | | ☐ ☐ | Burst ___ KB/s ; range ___ m |
 | 9 Power | | ☐ ☐ | Idle ___ mA ; BLE ___ mA ; sleep ___ µA |
-| 10 Meeting | | ☐ ☐ | MTU ___ ; KB/s ___ ; 1 h: lost ___ / late ___ ; reconnect OK ☐ ; heap start ___ end ___ |
+| 11 Remote board | | ☐ ☐ | Flash ___ MB ; PSRAM ___ KB ; regulator marking: ______ |
+| 12 Remote mic | | ☐ ☐ | LED green/red ☐ ; rms quiet ___ / talking ___ ; LED pin if not 48: ___ |
+| 13 Relay | | ☐ ☐ | PTT first word ☐ ; 2 min lost ___ ; remote-away ☐ ; Pi-away ☐ ; 1 h lost ___ / late ___ ; heap start ___ end ___ |
+| 14 Remote battery | | ☐ ☐ | TP4056 pads: 4 / 6 ; 3V3 at 4.1 V ___ / at 3.6 V ___ ; 1 h: cell ___ → ___ V |
+| 15 Hub | | ☐ ☐ | test_hub ☐ ; EN extraction ☐ ; AR ☐ ; mixed ☐ |
+| 16 STT | | ☐ ☐ | Whisper ___ : EN ___ % / AR ___ % / mixed ___ % ; Apple: EN ___ / AR ___ / mixed ___ |
+| 17 Claude ↔ screen | | ☐ ☐ | --text ☐ ; hub → screen ☐ ; Claude pin ☐ ; Claude reads list ☐ |

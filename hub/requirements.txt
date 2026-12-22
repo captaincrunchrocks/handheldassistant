@@ -1,0 +1,5 @@
+mcp>=2.4,<3
+anthropic>=2.24
+uvicorn>=0.30
+# optional: speech-to-text on the hub
+# faster-whisper

@@ -1,209 +1,212 @@
-# Spec v0.3: EE04 phone-tethered build, 5.83" screen, meeting recording
+# Spec v0.4: display + remote + phone/hub, shared with Claude
 
-Changes from v0.2:
-- The screen is now the 5.83" 648×480 panel, which gives the device more space.
-  The device becomes a desk / bag device rather than a pocket one.
-- New: record whole meetings, streamed to the phone.
-- No new parts are needed.
+Changes from v0.3:
+- **A separate remote** (ESP32-S3 dev board, SPH0645 mic, one big button, 18650).
+  You talk into the remote, not at the screen, and the two can sit apart. The mic
+  leaves the EE04, so **nothing is soldered on the XIAO / EE04**.
+- The EE04 becomes the **display and relay**: Bluetooth central to the remote,
+  peripheral to the phone.
+- **A hub on the Pi 4B** stores tasks, events and meetings, runs the Claude
+  extraction, and is a **Claude connector** (MCP). What you say on the remote can be
+  read in a Claude chat, and what Claude adds or pins shows on the screen.
+- A draft **iPhone app** (`app/`).
 
 ## 1. Requirements
 
 | # | Requirement | Notes |
 |---|---|---|
-| R1 | Voice capture by push-to-talk | Hold KEY0 to record, release to send |
-| R2 | English, Egyptian Arabic and mixed speech | Transcription runs on the phone, not the device |
-| R3 | To-do list: add, complete, list | Spoken and on-device (buttons) |
-| R4 | Calendar: add events, show today and upcoming | Its own store; no Google or Apple sync needed |
+| R1 | Voice capture by push-to-talk | **Hold the remote's button** (> 400 ms) to talk, release to send. 30 s cap |
+| R2 | English, Egyptian Arabic and mixed speech | Transcription on the phone or the hub, never on the remote |
+| R3 | To-do list: add, complete, list | Spoken, in the app, or from a Claude chat |
+| R4 | Calendar: add events, show today and upcoming | Its own store; no Google or Apple sync |
 | R5 | E-ink screen readable across a meeting table | 5.83" 648×480 black/white |
-| R6 | Desk / bag size | About 133 × 108 × 15 mm (§6). Was "pocket size" in v0.2 |
-| R7 | Lists viewable without the phone | Device keeps a local copy |
-| R8 | Battery lasts days in normal use, and a 2 h meeting on top | E-ink + deep sleep; BLE only when needed |
-| R9 | Room for later development | ESP32-S3 + 8 MB PSRAM, firmware over the air via the app |
-| **R10** | **Record a whole meeting (up to 2 h)** | Audio streams live to the phone; the phone transcribes, then writes notes and action items. Action items become tasks |
-| **R11** | **Recording is visible** | A clear "REC" indicator and timer on screen while recording. In many places everyone present must agree to being recorded: tell people first |
-| **R12** | **A dropped link loses no audio** | Up to ~8 min is held in PSRAM and sent when the phone reconnects |
+| R6 | Desk / bag size | Display 133 × 107 × 15 mm; remote 93 × 55 × 30 mm |
+| R7 | Lists viewable without the phone | The display keeps the last Today screen (e-ink holds it unpowered) |
+| R8 | Battery: days for the display, a long meeting for the remote | 18650 (1200 mAh) in the remote; LiPo for the display later |
+| R9 | Room for later development | Both boards are ESP32-S3 with 8 MB PSRAM |
+| R10 | Record a whole meeting (up to 2 h) | **Tap** the remote's button (or KEY0 on the display, or the app) to start/stop |
+| R11 | Recording is visible | Red LED on the remote, **REC mm:ss** on the display. Tell people first: in many places everyone must agree to being recorded |
+| R12 | A dropped link loses no audio | ~8 min of backlog on the remote *and* on the display, so either link can drop |
+| **R13** | **Shared with Claude** | Claude can read and change tasks, events and meetings, and pin a note to the screen (MCP connector on the hub) |
 
-Out of scope for v0.3: an on-device LLM, Wi-Fi sync, cloud accounts, reminders that
-buzz (no buzzer), and telling speakers apart (diarisation). That last one may come
-later on the phone.
+Out of scope for v0.4: an on-device LLM, Google/Apple calendar sync, speaker
+separation (diarisation), Arabic text on the e-ink (§ 8).
 
 ## 2. System split
 
+```
+ Remote                    Display (EE04)              iPhone app                 Hub (Pi 4B)
+ ─────────────────         ──────────────────          ──────────────────         ────────────────────
+ button + mic              central to the remote       records clips/meetings     SQLite: tasks, events,
+ ADPCM, 8 min ring  ─BLE─► 8 min relay ring    ─BLE─►  on-device STT (opt.) ─HTTPS─► meetings, pins
+ LED green = talk   ◄───── status strip, REC   ◄─────  syncs with the hub   ◄─────  Claude extraction
+     red   = meeting start/ Today screen        screen  pushes Today screen         MCP connector ◄── Claude
+                    stop                        text
+```
+
+On the bench, `tools/meeting_recv.py` and `tools/screen_push.py` on the Pi stand
+in for the app.
+
 | Job | Where | Why |
 |---|---|---|
-| Record audio, compress, buffer | Device | Small, deterministic, low power |
-| Store meeting audio | iPhone | 1 h ≈ 29 MB; the device has 8 MB PSRAM |
-| Speech-to-text | iPhone | Needs a large model; the phone has the compute |
-| Meeting notes + action items | iPhone | LLM over the transcript |
-| Turn text into actions (add task, add event, complete…) | iPhone | LLM or rule parser; easy to update |
-| Date parsing ("next Thursday", "بكرة الصبح") | iPhone, in code | Deterministic; the LLM only labels the phrase |
-| Source of truth for data | iPhone | Has the most storage and is backed up |
-| Display, browse, tick off | Device | Works without the phone (R7) |
+| Button, mic, compress, buffer | Remote | Small, deterministic; works away from the screen |
+| Show status, Today screen, REC timer | Display | E-ink holds the image with no power |
+| Relay audio, hold a backlog if the phone is away | Display | The remote only needs to reach the display |
+| Store meeting audio | Phone (or hub) | 1 h ≈ 29 MB ADPCM |
+| Speech-to-text | Phone (Apple Speech) or hub (faster-whisper) | Bench Stage 16 decides, from measured accuracy |
+| Turn text into tasks / events / meeting notes | Hub, one Claude call | Mixed language, relative dates, decisions and action items |
+| Source of truth for data | **Hub** | The phone, the screen and Claude all read and write the same store |
+| Date resolution ("بكرة الساعة خمسة") | Claude, in the hub's time zone (`HUB_TZ`) | The prompt gives today's date and the zone |
 
-## 3. Device firmware (ESP32-S3)
+## 3. Remote firmware (`R1_remote`)
 
-**Toolchain:** Arduino core for ESP32 3.x (board "XIAO_ESP32S3_PLUS", PSRAM = OPI)
-at first. Move to ESP-IDF only if BLE throughput or power needs it.
+**Board:** ESP32S3 Dev Module, 16 MB flash, OPI PSRAM, Arduino core 3.x.
 
-**Libraries:** GxEPD2 (proven in `T3_display`) or Seeed_GFX2; the ESP32 core's BLE
-library; LittleFS.
+| Pin | Use |
+|---|---|
+| GPIO4 / 5 / 6 | SPH0645 BCLK / LRCL / DOUT |
+| GPIO7 | Button to GND (internal pull-up) |
+| GPIO48 | RGB LED (`RGB_BUILTIN`) |
 
-### States
+**Button:** pressing starts recording at once, so push-to-talk never loses its first
+word. Then:
+- **Held past 400 ms:** push-to-talk. The clip is announced (`start mode=ptt`) and
+  sent; it ends on release or at 30 s. LED green.
+- **Released before 400 ms:** a tap. The audio is thrown away and a meeting starts
+  (`start mode=meeting`). LED red. Another tap stops it.
+
+**BLE peripheral "HA-Talk"**, service `7a1e0101-4d2b-4c1e-9b8a-6a5f00c0ffee`:
+
+| Characteristic | Dir | Content |
+|---|---|---|
+| `…0102` audio | notify | 166-byte packets (§ 5) |
+| `…0103` status | notify | Text: `start mode=…`, `stop mode=… dur=…`, and every 2 s `rec t=… rms=… backlog=… sent=… lost_full=… heap=…` |
+| `…0104` ctrl | write | `start` / `stop` a meeting (from the display's KEY0 or the app) |
+
+## 4. Display firmware (`T10_relay` now, main firmware later)
+
+**Board:** XIAO_ESP32S3_PLUS, OPI PSRAM. Panel driver per bench Stage 4
+(`#define PANEL 5` or `6`).
+
+- **Central** to HA-Talk: scans for 3 s every 5 s until linked; subscribes to audio
+  and status.
+- **Peripheral "HA-Meeting"** to the phone, service
+  `7a1e0001-4d2b-4c1e-9b8a-6a5f00c0ffee` (the same UUIDs as `T9_meeting`, so
+  `meeting_recv.py` works unchanged):
+
+| Characteristic | Dir | Content |
+|---|---|---|
+| `…0002` audio | notify | Remote packets, passed on unchanged through an 8 min PSRAM ring |
+| `…0003` status | notify | Remote status lines, plus the relay's own |
+| `…0004` ctrl | write | `start` / `stop`: forwarded to the remote |
+| **`…0005` screen** | write | Today screen text, chunked (below) |
+
+One phone connection at a time.
+
+**SCREEN protocol.** UTF-8 text sent in writes of up to 180 bytes. Each write starts
+with one flag byte: `1` first, `0` middle, `2` last, `3` only (first and last). One
+line per item:
 
 ```
-                   tap KEY0, confirm
-            ┌──────────────────────────────► MEETING ──(tap KEY0, confirm)──┐
-            │                                (stream to phone, backlog      │
-            │                                 in PSRAM when out of range)   │
-DEEP_SLEEP ─┴(any key)─► AWAKE_IDLE ◄───────────────────────────────────────┘
-    ▲                      │   ▲
-    │ 60 s idle            │   └──── done ◄─ SENDING ◄─ RECORDING ◄─ hold KEY0
-    └──────────────────────┘                (clip → phone)  (release / 30 s cap)
+D <date line>               e.g. D Tue 22 Dec
+E <time> <title>            event, up to 4
+T <title>                   open task, up to 6 (the sender adds "... and N more")
+P <text>                    pinned note, shown boxed (from the app or Claude)
 ```
 
-KEY0 is both push-to-talk and meeting start/stop. Pressing KEY0 starts recording at
-once. A release within 400 ms counts as a **tap**: the clip is thrown away and the
-screen asks "Start meeting? Tap again". This stops a meeting being started by
-accident, and push-to-talk never loses its first word.
+The display draws the top 400 px from this. The bottom 80 px is its own status
+strip (Remote / Phone link, "Listening…", "REC mm:ss"). Until Arabic fonts are in,
+non-ASCII characters are drawn as `?` (§ 8).
 
-The device stays awake during a meeting. The screen updates once a minute (timer)
-with partial refresh.
+**KEY0** taps start/stop a meeting on the remote. KEY1/KEY2 are spare until the
+main firmware has more screens (Tasks, Calendar, after-meeting review).
 
-### Audio
-
-The SPH0645 outputs 18-bit data in a 32-bit I2S slot. Firmware shifts each sample
-down and removes the DC offset before converting to 16-bit (`T6_mic`).
+## 5. Audio
 
 | Parameter | Value | Calculation |
 |---|---|---|
 | Sample rate / depth | 16 kHz, 16-bit mono | What speech models expect |
-| Raw rate | 32 KB/s | 16 000 × 2 bytes |
-| Codec | IMA-ADPCM, 4:1 | 8 KB/s (64 kbit/s) |
-| **Push-to-talk clip** | ≤ 30 s → 240 KB | Sent after release |
-| **Meeting stream** | 50 packets/s × 166 bytes = **8.3 KB/s** | Sent live |
-| Meeting audio on the phone | 1 h ≈ 29 MB (ADPCM); 115 MB as WAV | 8 KB/s × 3600 s |
-| PSRAM backlog | 24 000 packets ≈ 4 MB = **8 min** | Covers walking out of range or a phone hiccup |
-| BLE headroom | 8.3 KB/s needed against an estimated 30–80 KB/s available | **Estimate, measure it in bench Stage 10** |
+| Codec | IMA-ADPCM, 4:1 | 8 KB/s |
+| Packet | 166 bytes = 20 ms | `uint16 seq · int16 pred · uint8 index · uint8 flags · 160 B ADPCM` |
+| flags | bit0 = sent late (from a backlog), bit1 = push-to-talk clip | |
+| Rate | 50 packets/s = **8.3 KB/s** | Headroom is measured in bench Stage 13 |
+| Backlog | 24 000 packets ≈ 4 MB = **8 min**, on each board | |
+| Push-to-talk clip | ≤ 30 s → ≤ 240 KB | |
+| Meeting | 1 h ≈ 29 MB ADPCM, 115 MB as WAV | 8 KB/s × 3600 s |
 
-Each packet holds 20 ms of audio. The packet layout is:
-
-```
-uint16 seq | int16 predictor | uint8 step_index | uint8 flags | 160 bytes ADPCM (320 samples)
-```
-
-Each packet carries its own codec state. A lost packet costs only its own 20 ms
-and the phone fills the gap with silence. 166 bytes fits the iPhone's usual ATT MTU
+Each packet carries its own codec state, so a lost packet costs only its 20 ms and
+the receiver fills it with silence. 166 bytes + 3 fits the iPhone's usual ATT MTU
 of 185.
 
-### Screens (648×480, landscape)
+## 6. Hub on the Pi (`hub/`) and the Claude connector
 
-At 648×480, Adafruit GFX's FreeSans fonts fit about 21 lines of ~70 characters at
-9 pt (22 px line height), or about 16 lines of ~55 characters at 12 pt. That's
-before a status bar.
+Python, one process (`python app.py`, port 8787). Setup in `hub/README.md`.
 
-1. **Today**: date, the next 4 events, the top 6 tasks, battery and BLE icons
-2. **Tasks**: list with a scroll bar; KEY2 ticks the selected task
-3. **Calendar**: the next 7 days as a week view
-4. **Meeting**: a large "● REC" and timer, the meeting title (if the phone sends one),
-   a level bar, BLE status ("live" / "8 s behind" / "out of range: holding 3 min")
-5. **After a meeting**: the action items the phone found. Tick to accept them as tasks
-6. **Status overlay**: "Listening…", "Sending…", the parsed result as confirmation
+- **Store:** SQLite. Every change bumps a revision; deletes leave tombstones, so the
+  phone syncs with `GET /api/sync?since=<rev>`.
+- **REST** (bearer `HUB_TOKEN`), for the app and the Pi tools: `/api/sync`,
+  `/api/screen`, `POST /api/{tasks,events,pins}`, `PATCH`/`DELETE
+  /api/{table}/{id}`, `POST /api/transcript` (text), `POST /api/audio` (WAV, when
+  the hub transcribes).
+- **Extraction:** one Claude call per clip or meeting, with structured JSON output:
+  `add_tasks`, `complete_task_ids`, `add_events`, `meeting {title, summary,
+  decisions}` and a one-line `reply` for the e-ink. Titles stay in the language
+  spoken.
+- **MCP connector** at `/mcp/<HUB_MCP_SECRET>` (Streamable HTTP), 15 tools:
+  - read: `list_tasks`, `list_events`, `list_meetings`, `get_meeting`, `search`,
+    `get_screen`
+  - write: `add_task`, `update_task`, `complete_task`, `add_event`,
+    `update_event`, `pin_to_screen`
+  - delete: `delete_task`, `delete_event`, `unpin`
 
-Partial refresh for list movement and the meeting timer. A full refresh every N
-updates clears ghosting.
+  Added in claude.ai as a custom connector, *"what did we decide in this morning's
+  meeting?"* reads the hub, and *"pin 'leave by 4' to my screen"* shows on the
+  e-ink at the next sync.
+- **Reaching it:** claude.ai connects from the internet, so the hub needs public
+  HTTPS (Cloudflare Tunnel or Tailscale Funnel). The secret path is a stopgap: put
+  OAuth in front before relying on it (open question 3).
 
-### Buttons (EE04 on-board)
+## 7. iPhone app (`app/`, draft)
 
-| Key | Tap | Hold |
-|---|---|---|
-| KEY0 (GPIO2) | Start / stop a meeting (asks to confirm) | Push-to-talk |
-| KEY1 (GPIO3) | Up / previous screen | Back to Today |
-| KEY2 (GPIO5) | Down / next | Tick or select |
+SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
 
-### Local storage
-
-LittleFS file `/data.json` holds tasks and events, each with an `id`, `rev` and
-`updated_at`. Ticks made on the device are queued and sent at the next connection.
-Meeting audio is **not** stored in flash. The 8 MB PSRAM backlog is the only buffer,
-and it's lost if the battery dies mid-meeting.
-
-## 4. BLE protocol (draft)
-
-One custom GATT service:
-
-| Characteristic | Direction | Content |
-|---|---|---|
-| `audio_ctrl` | device → phone (notify) | `{start, mode:"clip"/"meeting", codec:"adpcm", rate:16000}` / `{end, packets}` |
-| `audio_data` | device → phone (notify) | 166-byte packets as in §3 |
-| `status` | device → phone (notify) | Battery, backlog size, recording time |
-| `ctrl` | phone → device (write) | `start` / `stop` a meeting from the app |
-| `result` | phone → device (write) | Transcript + parsed action for the confirmation screen; meeting action items |
-| `sync` | both ways | Item diffs since the last `rev`; the phone wins on conflict, except device ticks, which win |
-| `time` | phone → device | Unix time + time zone at every connection (the device has no RTC battery) |
-| `ota` | phone → device | Firmware image, later |
-
-`T9_meeting` already implements `audio_data`, `status` and `ctrl` in a simple form.
-
-## 5. iPhone app (later phase)
-
-- SwiftUI, CoreBluetooth.
-- **Background:** the app needs the `bluetooth-central` background mode, so the
-  stream keeps arriving with the phone locked in a pocket. Measure this over a full
-  hour (open question 6).
-- **Meeting:**
-  - write the stream to a file as it arrives;
-  - transcribe in chunks during the meeting, or all at once after it;
-  - an LLM pass produces a summary, decisions and action items;
-  - accepted action items become tasks and are synced to the device.
-- **Speech-to-text:** test Whisper-family on-device models (e.g. WhisperKit) against
-  Apple's built-in recogniser on real mixed EN/Egyptian-Arabic clips before
-  choosing. Include a recording at meeting distance (1–2 m). Mixed speech at a
-  distance is the hard case. Decide from measured accuracy, not claims.
-- **Intent parsing:** small on-device LLM with a fixed JSON schema
-  (`add_task`, `complete_task`, `add_event`, `query`), with a rule-based fallback.
-- Stores the data and shows the same lists in the app.
-
-## 6. Size budget
-
-| Item | Size (mm) |
-|---|---|
-| 5.83" panel | 125.40 × 99.50 × 1.18 (viewing area 119.2 × 88.3) |
-| EE04 board | 41.2 × 80.0, no mounting holes (from Seeed's KiCad file) |
-| Estimated case | **~133 × 108 × 15**: the panel plus 2 mm walls and a small bezel. The board, mic and battery sit behind the panel, so the panel sets the outline |
-
-That's about the size of a passport or a small paperback. Enclosure v0.2
-(51 × 91 mm) was for the 2.9" panel and is now obsolete. Enclosure v0.3 comes after
-the bench tests, using the real panel and FPC measurements.
-
-## 7. Milestones
-
-| # | Milestone | Done when |
-|---|---|---|
-| M1 | Bring-up | Panel shows "hello", keys work, battery voltage reads |
-| M2 | Audio | 10 s clip recorded to PSRAM and dumped over USB; it plays back clean |
-| M3 | UI | Today / Tasks / Calendar / Meeting screens from a hard-coded JSON |
-| M4 | BLE | Clip sent to a laptop script; time sync works |
-| **M4b** | **Meeting stream** | 1 h streamed to the Pi / laptop with < 0.1 % packets lost, including one walk out of range and back |
-| M5 | Phone pipeline | Spoken sentence → task appears on the device |
-| M6 | Meeting pipeline | 1 h meeting → transcript, notes and action items on the phone; items appear on the device |
-| M7 | Enclosure v0.3 | Printed, fits, buttons work |
-| M8 | Power | Measured sleep, idle and streaming current; battery life calculated |
+- Connects to **HA-Meeting**, with state restoration so iOS can relaunch it for
+  Bluetooth events in the background.
+- Push-to-talk clips are decoded to WAV and transcribed on the phone (Apple Speech,
+  ar-EG, on-device where supported). The text goes to `/api/transcript`.
+- Meetings (or every clip, in "hub STT" mode): the WAV is uploaded to `/api/audio`.
+- Syncs with the hub every 30 s. It pushes the Today screen only when its text
+  changes, because each push is an e-ink refresh.
+- Tabs: Today, Meetings, Device.
 
 ## 8. Open questions
 
-1. ~~Which EE04 pins are free for the mic?~~ Answered from the KiCad files: GPIO8
-   (D9), GPIO41 and GPIO42 (via J4). No rework: the mic's data goes to GPIO8, and
-   the ESP32 drives C64/C65 on GPIO41/42 (see wiring.md). Removing them is the
-   fallback if audio is poor.
-2. Which driver chip is in this 5.83" panel: EK79655/GD7965 (`T3` PANEL 5) or
-   UC8179 (PANEL 6)? `T3_display` answers this.
-3. EE04 sleep current with the battery switch on: measure it.
-4. The PMIC's I2C isn't wired to the XIAO, so the firmware can't see "charging".
-   Detect USB power another way (e.g. USB CDC connected), or live without it.
-5. How well does one SPH0645 in a case pick up voices across a table (1–2 m)?
-   Bench Stage 10 records this. If it's poor, a second mic or a better port
-   design is a v0.4 question.
-6. Does iOS keep a BLE stream going for an hour with the app in the background and
-   the phone locked? Test once the app exists.
-7. Current draw while streaming (estimated tens of mA; not measured). This sets the
-   battery size for R8.
+1. Egyptian Arabic and mixed speech accuracy: Apple Speech vs faster-whisper,
+   near and at 1–2 m. **Bench Stage 16.**
+2. Arabic on the e-ink: needs an Arabic font with shaping and right-to-left layout
+   (e.g. a pre-rendered bitmap font, or render on the phone and send a bitmap). Until
+   then, Latin text only.
+3. Connector security: public HTTPS + OAuth for the MCP endpoint, instead of a secret
+   path. Needed before the hub holds anything sensitive.
+4. iOS background: does a one-hour stream keep arriving with the phone locked? Test
+   once the app runs on a phone.
+5. The remote's regulator: low-dropout or AMS1117? **Bench Stages 11 and 14.**
+6. The remote's TP4056: protected (6-pad) or not (4-pad)? If not, add a firmware
+   low-voltage cut-off.
+7. Mic pickup through the remote's grille at 1–2 m (Stage 13b).
+8. Display battery size and current draw (Stages 5 and 9, when the LiPo is bought).
+9. Display driver chip: PANEL 5 or 6 (Stage 4 result still to be logged).
+
+## 9. Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| M1 | Display bring-up | ✅ Stages 1–4 passed |
+| M2 | Remote bring-up | Stages 11–12: button, LED, clean audio |
+| M3 | Relay | Stage 13: push-to-talk + 1 h meeting through the display, < 0.1 % lost |
+| M4 | Hub | Stage 15: a spoken sentence becomes a task on the hub |
+| M5 | Claude | Stage 17: a pin from a Claude chat shows on the e-ink |
+| M6 | STT choice | Stage 16 numbers recorded, engine chosen |
+| M7 | App on a phone | Replaces the Pi scripts for one day of real use |
+| M8 | Cases | Both printed, parts fit, buttons work |
+| M9 | Power | Remote: 1 h meeting on the 18650 measured; display: LiPo life measured |

@@ -1,51 +1,60 @@
 # Handheld Assistant
 
-A 5.83" e-ink device for a voice-driven to-do list and calendar, which can also
-record whole meetings. Hold a button, speak (English, Egyptian Arabic, or both
-mixed), let go. The phone turns the speech into tasks and events, then sends them
-back to the device, which shows them on the e-ink screen. In meeting mode, the
-device streams audio to the phone, which writes up notes and action items.
+A voice-driven to-do list and calendar on a 5.83" e-ink screen, with whole-meeting
+recording, shared with Claude.
 
-**Status: v0.3.** A phone-tethered EE04 build, using only parts already bought.
-The screen is now the 5.83" 648×480 panel (v0.2 used a 2.9"), which makes it a
-desk / bag device. Bench bring-up comes next, then enclosure v0.3.
+You hold the button on a small **remote** and speak (English, Egyptian Arabic, or
+both mixed). The remote sends the audio over Bluetooth to the **display**, which
+passes it on to the phone. Claude turns it into tasks and events on your **hub**,
+and the display shows today's list. Tap the remote's button to record a whole
+meeting instead: you get the notes, the decisions and the action items. Claude can
+read the same data in a chat through a connector, and pin things to the screen.
 
-## Architecture at a glance
+![display and remote, black PLA renders](enclosure/previews/hero.png)
+
+**Status: v0.4.**
+- **Display:** bench Stages 1–4 have passed on the EE04.
+- **Remote:** parts bought; its bench stages (11–14) come next.
+- **Hub:** runs offline tests; real extraction is the next step (Stage 15).
+- **iPhone app:** an uncompiled draft.
+- **Cases:** drafts, not yet printed.
+
+## Architecture
 
 ```
- ┌──────────── Device (EE04) ────────────┐        BLE        ┌──────── iPhone app ────────┐
- │ hold KEY0 → record mic → PSRAM buffer │ ───── audio ────► │ speech-to-text (EN/AR/mix) │
- │ meeting: stream 8 KB/s, 8 min backlog │                   │ meeting notes, action items│
- │ ADPCM compress                        │                   │ intent parse → JSON        │
- │ e-ink: Today / Tasks / Calendar       │ ◄── items/diff ── │ store = source of truth    │
- │ local copy in flash (works offline)   │                   │ conflict merge             │
- └───────────────────────────────────────┘                   └────────────────────────────┘
+ Remote ──BLE──► Display (EE04) ──BLE──► iPhone app ──HTTPS──► Hub (Pi 4B) ◄──MCP── Claude
+ button, mic     relay, e-ink            STT, sync             tasks, events,
+ 18650           Today + REC             screen push           meetings, pins
 ```
 
-## Hardware (v0.3)
+On the bench, the Pi runs `tools/meeting_recv.py` and `tools/screen_push.py` in
+place of the app.
 
-| Part | Role |
+## Hardware
+
+| Device | Parts |
 |---|---|
-| Seeed XIAO ePaper Display Board EE04 (XIAO ESP32-S3 Plus, 8 MB PSRAM) | MCU, BLE, battery charger, 3 buttons, e-paper connector |
-| Waveshare 5.83" e-Paper raw panel, 648×480, black/white | Screen (24-pin FPC) |
-| Adafruit SPH0645LM4H I2S MEMS mic breakout | Microphone |
-| 1-cell LiPo, JST 2.0 mm (PH) plug | Battery (bought later) |
+| Display | Seeed EE04 (XIAO ESP32-S3 Plus, 8 MB PSRAM), Waveshare 5.83" 648×480 B/W panel, LiPo later |
+| Remote | ESP32-S3-1N16R8 dev board, Adafruit SPH0645 I2S mic, 12 mm button, TP4056 + 18650 |
+| Hub | Raspberry Pi 4B |
 
 ## Docs
 
-- [docs/spec.md](docs/spec.md): requirements, architecture, firmware and app plan
+- [docs/spec.md](docs/spec.md): requirements, architecture, BLE and screen protocols, hub + Claude connector
 - [docs/bom.md](docs/bom.md): bill of materials
-- [docs/wiring.md](docs/wiring.md): EE04 pin map and mic wiring
-- [docs/bench-test.md](docs/bench-test.md): step-by-step bench bring-up, with test sketches in `firmware/bench/`
-- [enclosure/](enclosure/README.md): case v0.2 for the old 2.9" panel (obsolete);
-  v0.3 for the 5.83" comes after the bench tests
+- [docs/wiring.md](docs/wiring.md): EE04 pin map, remote wiring
+- [docs/bench-test.md](docs/bench-test.md): step-by-step bench bring-up (Stages 0–17)
+- [enclosure/](enclosure/README.md): v0.4 cases for both devices + stand, black PLA
+- [hub/](hub/README.md): the Pi hub and the Claude connector
+- [app/](app/README.md): the iPhone app (draft)
 
 ## Repo layout
 
 ```
-docs/        specs, BOM, wiring
-firmware/    bench/ test sketches T1-T9; main firmware next
-tools/       rec_to_wav.py (mic test clips), meeting_recv.py (meeting stream receiver)
-app/         (later) iPhone app
-enclosure/   3D-printed case (OpenSCAD + STL)
+docs/        spec, BOM, wiring, bench manual
+firmware/    bench/ test sketches: T1–T9 (display), T10_relay (display), R1_remote (remote)
+tools/       rec_to_wav.py, meeting_recv.py (audio receiver), screen_push.py (Today screen)
+hub/         Python hub: SQLite store, Claude extraction, REST + MCP connector
+app/         iPhone app (SwiftUI, draft)
+enclosure/   OpenSCAD sources, STLs, renders (archive_v0.2/ = old 2.9" case)
 ```

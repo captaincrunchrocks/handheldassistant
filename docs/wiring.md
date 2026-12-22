@@ -1,4 +1,7 @@
-# Wiring v0.2: EE04
+# Wiring v0.4: EE04 display + remote
+
+**v0.4:** the mic has moved to a separate remote (§ 5). Nothing is soldered to the
+EE04 any more: §§ 2–3 (a mic on the EE04) are kept only for reference.
 
 Source: Seeed's **EE04 V1.2 KiCad files** (schematic + PCB), from the Seeed wiki →
 Resources. Every pin below was checked against the PCB netlist.
@@ -29,7 +32,10 @@ Resources. Every pin below was checked against the PCB netlist.
 The PMIC (SY6974B) I2C is not wired to the XIAO, so firmware can't read charge
 status from it. Battery level comes from the ADC only.
 
-## 2. Microphone: SPH0645 (I2S)
+## 2. Microphone on the EE04: SPH0645 (I2S) (parked)
+
+> Parked in v0.4: the mic is in the remote (§ 5).
+
 
 | SPH0645 pin | Connect to | Where to solder |
 |---|---|---|
@@ -93,3 +99,48 @@ gpio_set_drive_capability(GPIO_NUM_41, GPIO_DRIVE_CAP_3);
 | LiPo (JST-PH 2.0) | EE04 J3 (**check polarity with a multimeter first**) |
 | Antenna | XIAO U.FL |
 | USB-C | Charging + flashing |
+
+## 5. Remote (ESP32-S3-1N16R8 dev board)
+
+The remote is a DevKitC-1 style board: 16 MB flash, 8 MB OPI PSRAM, two USB-C ports.
+Everything connects to its header pins. GPIO 35–37 are taken by the OPI PSRAM, so
+don't use them; 4–7 are free general-purpose pins on every DevKitC-1 layout.
+
+```
+ 18650 holder           TP4056 (6-pad)                ESP32-S3 dev board
+  + ──────────────────── B+     OUT+ ──────────────────── 5V
+  − ──────────────────── B−     OUT− ──────────────────── GND
+                         [USB-C: charge here]
+
+ SPH0645                                                  ESP32-S3 dev board
+  3V   ──────────────────────────────────────────────────── 3V3
+  GND  ──────────────────────────────────────────────────── GND
+  SEL  ──────────────────────────────────────────────────── GND
+  BCLK ──────────────────────────────────────────────────── GPIO4
+  LRCL ──────────────────────────────────────────────────── GPIO5
+  DOUT ──────────────────────────────────────────────────── GPIO6
+
+ 12 mm button
+  leg A ─────────────────────────────────────────────────── GPIO7
+  leg C (diagonal to A) ─────────────────────────────────── GND
+```
+
+| From | To | Note |
+|---|---|---|
+| SPH0645 3V / GND | 3V3 / GND | |
+| SPH0645 BCLK / LRCL / DOUT | GPIO4 / GPIO5 / GPIO6 | `R1_remote` sets these |
+| SPH0645 SEL | GND | Left channel |
+| Button | GPIO7 and GND | Internal pull-up; use diagonal legs |
+| 18650 + / − | TP4056 B+ / B− | **Check the holder's polarity with a meter first** |
+| TP4056 OUT+ / OUT− | Board 5V / GND | Goes through the board's own 3.3 V regulator |
+| RGB LED | GPIO48 (on board) | Some clones use GPIO38 |
+
+**Regulator check (bench Stage 11 and 14).** The cell gives 3.0–4.2 V into the 5V
+pin, and the board's regulator has to make 3.3 V from that. A low-dropout part
+(ME6211, HT7333, RT9013, AP2112) manages it down to about 3.5 V. An **AMS1117**
+needs about 4.4 V in, so the remote would brown out on battery. Read the marking
+before you rely on the battery.
+
+**Don't connect the dev board's USB while the cell is connected.** On most of
+these boards USB 5 V goes straight to the 5V pin, so it would feed back into the
+TP4056 output. Take the cell out to program; charge through the TP4056's own USB-C.

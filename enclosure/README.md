@@ -1,106 +1,135 @@
-# Enclosure v0.2: EE04 build (draft)
+# Enclosure v0.4: display + remote (draft, black PLA)
 
-> **Obsolete for the current design.** This v0.2 case was drawn around the 2.9"
-> panel. The project now uses the 5.83" 648×480 panel (125.4 × 99.5 mm), so the
-> case grows to about 133 × 108 × 15 mm. Enclosure v0.3 will be drawn after the
-> bench tests, from the real panel, FPC and mic measurements. The files below are
-> kept for reference: the board coordinates, control positions and print notes
-> carry over.
+Two separate printed devices:
 
-The board outline and the positions of the USB-C, buttons, reset, power switch and
-FPC connectors are taken from **Seeed's EE04 V1.2 KiCad PCB file**. Component
-heights, the panel's active-area offset, the battery and the mic breakout are
-estimates, marked `[MEASURE]` in `enclosure.scad`. Measure them on the real parts
-and print a test shell before the final one.
+- **Display:** the EE04 board behind the 5.83" e-ink panel, plus a desk stand.
+- **Remote:** the ESP32-S3 dev board, SPH0645 mic, one big push-to-talk button, an
+  18650 cell and a TP4056 charger.
 
-![assembly](previews/assembly_back.png)
+![both devices](previews/hero.png)
 
-## Size
-
-| | mm |
+| | |
 |---|---|
-| Case (shell + back cover) | **51.1 × 91.3 × 14.6** |
-| With TPU bumper | 54.9 × 95.1 × 17.6 |
-| Panel window (active area + 0.6 mm) | 30.3 × 68.1 |
+| ![display front](previews/display_front.png) | ![display back](previews/display_back.png) |
+| ![display exploded](previews/display_exploded.png) | ![on the stand, side](previews/hero_side.png) |
+| ![remote](previews/remote.png) | ![remote ports end](previews/remote_ports.png) |
+| ![remote exploded](previews/remote_exploded.png) | |
 
-For comparison, a king-size cigarette pack is about 55 × 88 × 22 mm.
+The renders show the parts as they'd print in matte black PLA. The e-ink content is a
+sample screen. In the exploded views, the coloured blocks are the bought parts
+(EE04, panel, dev board, 18650 holder, TP4056, mic, button perfboard), drawn as
+simple boxes.
 
-## Stack (front → back)
+**Status: draft, not yet printed.** The board and panel outlines come from Seeed's
+KiCad file and Waveshare's drawing. The remote's parts are typical clone sizes.
+Every value marked `[MEASURE]` in the `.scad` files must be checked against your
+own parts before you print (list below). Print one test piece of each first.
 
-| Layer | Thickness (mm) |
+## Sizes
+
+| Part | Outside (mm) |
 |---|---|
-| Front skin | 1.2 |
-| Polycarbonate window, 1 mm, in a recess | 1.0 |
-| e-paper panel | 1.05 |
-| Foam tape | 0.5 |
-| EE04 PCB, **mounted flipped**: bare side to the panel | 1.6 |
-| Component cavity: XIAO + mic, or jumper + battery | 7.6 |
-| Back cover | 1.6 |
+| Display case (shell + back) | **133.0 × 107.1 × 15.0** |
+| Desk stand | 108 × 62 × 22, holds the display tilted back 18° |
+| Remote | **92.6 × 55.1 × 30** (the 18650 holder sets the length; the dev board on its header pins sets the height) |
 
-The EE04 has no mounting holes. It's clamped between a ledge in the shell (on the
-front) and the battery and mic stack, with foam, on the back.
+## Files
 
-## Controls
-
-The EE04's on-board side buttons are all on one long edge, so every control is
-on one side of the case (the right edge when you look at the screen):
-
-| From top | Feature |
-|---|---|
-| USB-C | Charging + flashing, with a recess for the plug |
-| KEY0 | Hold to talk, via a plunger |
-| KEY1 | Up, via a plunger |
-| KEY2 | Down / select, via a plunger |
-| RST | 1.6 mm pinhole, so it can't be pressed by accident |
-| Battery switch | Slot, needs a fingernail or pen tip |
-
-## Parts
-
-| File | Material | Qty | Print |
+| File | Part | Print orientation | Notes |
 |---|---|---|---|
-| `stl/shell.stl` | PETG or ASA | 1 | Front face down; supports only in the USB recess |
-| `stl/back.stl` | PETG or ASA | 1 | Outside face down |
-| `stl/plunger.stl` | PETG | 3 | Flange down |
-| `stl/bumper.stl` | TPU 95A | 1 | Upright, no supports. Optional |
+| `stl/display_shell.stl` | Front shell + bezel | Face down | No supports. The window chamfer prints as a 45° overhang |
+| `stl/display_back.stl` | Back cover | Outside down | Engraved lines and vent slots face the bed |
+| `stl/display_keys.stl` | One key plunger (print 3) | Flange down | Print a spare; 0.12 mm layers |
+| `stl/display_stand.stl` | Desk stand | Base down | Supports only inside the thumb cut-outs, if your printer needs them |
+| `stl/remote_tub.stl` | Remote bottom | Base down | No supports; the USB slots are bridged |
+| `stl/remote_lid.stl` | Remote top | Top down | The domed top edge needs a brim, not supports |
+| `stl/remote_cap.stl` | Button cap | Dish up | Hollow; 100 % infill not needed |
 
-Hardware: 2 × M2×3 heat-set inserts, 2 × M2×6 countersunk screws, a 1 mm clear
-polycarbonate sheet cut to 38.7 × 81 mm, foam tape, and an acoustic mesh patch
-(Ø6 mm) for the mic port.
-
-## Inside
-
-![inside](previews/inside_from_back.png)
-
-- **Mic** (purple): glued face-down in a pocket on the back cover, over the XIAO,
-  next to the pins it uses (J4 + D9). Its sound hole lines up with the port in the
-  back cover.
-- **Battery** (blue): flat pouch in a fence on the back cover, over the
-  low-profile area. The model assumes 30 × 40 × 4.2 mm; change `bat` to suit
-  your cell.
-- **Top bay** (7 mm): the panel's FPC tail, Seeed's 24-pin adapter and the FFC
-  extension, plus the two screw bosses. The FFC folds round to J2 through a 4 mm
-  side gap.
-- **Antenna**: stick it to the inside of the back cover, top-right, at least 5 mm
-  from the battery.
-
-## Before printing, measure
-
-1. Height of the XIAO shield and of the USB-C centre above the EE04 PCB.
-2. Height of the side-switch actuators above the PCB, and how far they stick out
-   past the edge.
-3. The panel's active-area offset from its non-FPC end.
-4. Your battery's size.
-5. The sound-hole position on the mic breakout.
-
-Edit those values at the top of `enclosure.scad`, then re-export:
+Sources: `display.scad` and `remote.scad` (OpenSCAD 2021+). To export one part:
 
 ```bash
-for p in shell back plunger bumper; do openscad -D "part=\"$p\"" -o stl/$p.stl enclosure.scad; done
+openscad -o stl/remote_lid.stl -D 'part="lid"' remote.scad
 ```
 
-## Ruggedness: what this draft does and doesn't do
+The `part` names are listed at the top of each file. The renders are made with
+`render/index.html` (three.js) and `render/shoot.js` (Playwright); serve the folder
+together with copies of the STLs and the proxy parts.
 
-- Does: corner-thickened TPU bumper, recessed window (glass panel never touches
-  the face), plungers instead of exposed switches, recessed reset, lanyard hole.
-- Doesn't: it isn't sealed. Splash resistance is limited; the mic port and USB
-  are open. A drop test comes after the first print.
+## Print settings (black PLA)
+
+| Setting | Value |
+|---|---|
+| Layer | 0.20 mm (0.12 mm for the key plungers and the button cap) |
+| Walls | 4 perimeters (the screw bosses need the material) |
+| Top / bottom | 5 / 4 layers |
+| Infill | 20 % gyroid |
+| Nozzle / bed | Follow your filament; typically 205–215 °C / 60 °C |
+| Seam | Rear or aligned, away from the front bezel |
+
+PLA softens at about 55–60 °C. **Don't leave either device on a car dashboard or in
+direct summer sun in Egypt.** If that's likely, print the same files in PETG
+(walls and holes print about 0.1 mm tighter: check the fit test first).
+
+## Hardware
+
+| Item | Qty | Where |
+|---|---|---|
+| M2 × 6 self-tapping screws (pan head) | 4 | Display back cover → shell bosses |
+| M2 × 16 self-tapping screws | 2 | Remote: from underneath, through the tub posts into the lid |
+| M2 × 5 self-tapping screws | 2 | Remote: button perfboard onto the lid posts |
+| 1 mm clear polycarbonate sheet, 125.8 × 99.9 mm (fills the pocket) | 1 | Optional window in front of the panel. The panel's own glass is the surface without it |
+| 0.5 mm foam tape | ~30 cm | Behind the panel (it presses the panel to the bezel), and on top of the remote's dev board |
+| Ø8 mm rubber feet | 4 + 4 | Stand and remote bottom (0.8 mm deep pockets) |
+| Kapton tape | — | Over the dev board's header pins that face the TP4056 |
+
+The 12 mm tactile switch goes on a 48 × 20 mm piece of perfboard with two M2 holes
+20.5 mm either side of it. The button cap sits on it.
+
+## Assembly: display
+
+1. **Fit test first:** lay the panel in the shell's pocket. It should drop in with
+   about 0.3 mm all round, and the active area should line up with the window.
+2. (Optional) Put the PC window in the pocket, then the panel face down on it.
+3. FPC: fold the tail back under the panel and plug it into the EE04's 24-pin
+   connector (jumper on 24-pin, as on the bench).
+4. EE04 bare side to the back of the panel, on a strip of foam, with its control
+   edge against the **right** wall: USB-C, KEY0–2, RST and the power switch line up
+   with the holes. Antenna stuck flat on the back cover, away from the FPC.
+5. Drop the three key plungers into their holes from inside (flange inward).
+6. Later, the LiPo goes between the ribs on the back cover, left of the board.
+7. Back cover on with 4 × M2 × 6. Don't over-tighten: PLA strips.
+
+## Assembly: remote
+
+1. Wire it as in bench Stage 12 and Stage 14 and test it **before** closing it up.
+2. 18650 holder into the tub between its rails (−Y side), with double-sided tape
+   underneath. TP4056 on top of the holder at the +X end, with its USB-C in the slot.
+3. Dev board (pins down) across the two end ribs, USB-C ports in the two slots at the
+   +X end. Foam tape on top of it, so the lid holds it down.
+4. Mic breakout into the cradle under the lid's grille, sound hole up (towards the
+   grille). Button perfboard onto the two lid posts; cap through the lid from above.
+5. Lid: slide the +X end in first (its tongue goes under the tub's ledge), close the
+   −X end, then fit the 2 × M2 × 16 from below.
+6. Lanyard through the corner slot if you want one.
+
+⚠️ **Charging:** use the TP4056's USB-C (the port nearest the parting line).
+**Take the cell out before plugging into the dev board's USB-C ports** for
+programming: on most of these boards the USB 5 V would feed back into the TP4056
+output and the cell (bench Stage 14).
+
+## [MEASURE] before printing
+
+| Value | File | Why |
+|---|---|---|
+| Panel border on the FPC edge (`a_bot` 8.18) | display.scad | Lines the window up with the active area |
+| XIAO height, USB-C and side-switch heights on the EE04 | display.scad | Hole positions in the right wall |
+| LiPo size (when bought) | display.scad | Battery ribs |
+| Dev board size (69 × 26 assumed), pin height (`dev_h` 9.5 standoff), USB-C positions (`usb_dy`) | remote.scad | Port slots line up |
+| RGB LED position (`led_c`) | remote.scad | Light hole |
+| 18650 holder (77 × 21 × 18.5 assumed) | remote.scad | Tub length and rails |
+| TP4056 module size and USB-C height | remote.scad | Charging slot |
+| Mic breakout size and sound-hole position | remote.scad | Grille over the port |
+
+Smaller remote later: the height comes from the dev board standing on its pin
+headers. Removing the headers and wiring directly to the pads would save about 8 mm,
+and that's soldering on the dev board only, never on the XIAO.
