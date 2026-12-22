@@ -222,6 +222,11 @@ GPIO41 and GPIO42 reach the J4 header through NFC-tuning capacitors **C64** and
 **C65** (300 pF each to GND, 0402 size, next to J4). These must come off before
 the mic can work.
 
+![Stage 6 layout: where C64, C65, R9, R10, J4 and the XIAO pads are](img/stage6.png)
+
+Drawn to scale from Seeed's EE04 V1.2 KiCad board file
+([SVG version](img/stage6.svg)).
+
 ### 6a. Remove C64 and C65
 
 1. **Unplug USB and the battery.** Remove the panel FPC (open the latch, pull it
