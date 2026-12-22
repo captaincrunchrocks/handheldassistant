@@ -1,12 +1,12 @@
-// T5 - Mic pin check (run AFTER removing C64 and C65, BEFORE wiring the mic).
+// T5 - Mic pin check (BEFORE wiring the mic). No rework needed: C64/C65 stay on.
 // Drives one pin HIGH at a time for 4 s; the others LOW. Measure each with a
 // multimeter to GND: J4 pin 1 = GPIO41, J4 pin 2 = GPIO42, XIAO D9 = GPIO8.
 
 struct P { int gpio; const char *where; };
 const P PINS[3] = {
-  {41, "J4 pin 1 (mic DOUT)"},
+  {41, "J4 pin 1 (mic LRCL/WS)"},
   {42, "J4 pin 2 (mic BCLK)"},
-  {8,  "XIAO D9  (mic LRCL/WS)"},
+  {8,  "XIAO D9  (mic DOUT)"},
 };
 
 void setup() {

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1180" viewBox="0 0 1760 1180" font-family="Helvetica,Arial,sans-serif">
 <defs><marker id="ar" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker></defs>
 <rect width="1760" height="1180" fill="#f6f4ef"/>
-<text x="40" y="52" font-size="30" font-weight="700" fill="#1b1b1b">Stage 6: free the mic pins on the EE04</text>
+<text x="40" y="52" font-size="30" font-weight="700" fill="#1b1b1b">Stage 6: check the mic pins on the EE04 (nothing to remove)</text>
 <text x="40" y="84" font-size="17" fill="#555">Drawn to scale from Seeed's EE04 V1.2 KiCad board file. Component side up, USB-C and buttons on the left, as in the photo you'll take.</text>
 <rect x="140.0" y="130.0" width="474.145" height="920.0" rx="13.799999999999999" fill="#16351f"/>
 <rect x="210.71435100000002" y="809.7551100000002" width="4.6000000000000005" height="5.75" fill="#c9a227" opacity="0.85" transform="rotate(-90.0 213.01435100000003 812.6301100000002)"/>
@@ -564,13 +564,13 @@
 <rect x="1066.808" y="343.33499999999975" width="45.583999999999996" height="35.15" rx="3" fill="#c9a227" opacity="0.55" transform="rotate(-90.0 1089.6 360.90999999999974)"/>
 <rect x="972.8279999999996" y="343.33499999999975" width="45.583999999999996" height="35.15" rx="3" fill="#c9a227" opacity="0.55" transform="rotate(-90.0 995.6199999999997 360.90999999999974)"/>
 <rect x="948.9075000000001" y="273.90449999999964" width="42.291000000000004" height="42.291000000000004" rx="3" fill="#c9a227" opacity="1" transform="rotate(0 970.0530000000001 295.04999999999967)"/>
-<rect x="1349.3399999999997" y="323.2624999999998" width="14.8" height="18.5" rx="3" fill="#d62828" opacity="1" transform="rotate(-90.0 1356.7399999999998 332.5124999999998)"/>
-<rect x="1349.3399999999997" y="292.7375000000002" width="14.8" height="18.5" rx="3" fill="#d62828" opacity="1" transform="rotate(-90.0 1356.7399999999998 301.9875000000002)"/>
+<rect x="1349.3399999999997" y="323.2624999999998" width="14.8" height="18.5" rx="3" fill="#e07a00" opacity="1" transform="rotate(-90.0 1356.7399999999998 332.5124999999998)"/>
+<rect x="1349.3399999999997" y="292.7375000000002" width="14.8" height="18.5" rx="3" fill="#e07a00" opacity="1" transform="rotate(-90.0 1356.7399999999998 301.9875000000002)"/>
 <rect x="957.6432000000004" y="193.411" width="92.5" height="44.4" rx="3" fill="#c9a227" opacity="0.55" transform="rotate(-90.0 1003.8932000000004 215.611)"/>
 <rect x="1076.0432" y="193.411" width="92.5" height="44.4" rx="3" fill="#c9a227" opacity="0.55" transform="rotate(-90.0 1122.2932 215.611)"/>
 <rect x="861.9945" y="170.3044999999998" width="42.291000000000004" height="42.291000000000004" rx="3" fill="#c9a227" opacity="0.55" transform="rotate(0 883.14 191.4499999999998)"/>
-<rect x="1319.7399999999998" y="292.7375000000002" width="14.8" height="18.5" rx="3" fill="#d62828" opacity="1" transform="rotate(-270.0 1327.1399999999999 301.9875000000002)"/>
-<rect x="1319.7399999999998" y="323.2624999999998" width="14.8" height="18.5" rx="3" fill="#d62828" opacity="1" transform="rotate(-270.0 1327.1399999999999 332.5124999999998)"/>
+<rect x="1319.7399999999998" y="292.7375000000002" width="14.8" height="18.5" rx="3" fill="#e07a00" opacity="1" transform="rotate(-270.0 1327.1399999999999 301.9875000000002)"/>
+<rect x="1319.7399999999998" y="323.2624999999998" width="14.8" height="18.5" rx="3" fill="#e07a00" opacity="1" transform="rotate(-270.0 1327.1399999999999 332.5124999999998)"/>
 <rect x="1077.5342999999996" y="280.6051999999997" width="14.8" height="18.5" rx="3" fill="#c9a227" opacity="0.55" transform="rotate(-180.0 1084.9342999999997 289.8551999999997)"/>
 <rect x="1047.0093" y="280.6051999999997" width="14.8" height="18.5" rx="3" fill="#c9a227" opacity="0.55" transform="rotate(-180.0 1054.4093 289.8551999999997)"/>
 <rect x="1178.1965000000002" y="195.31650000000005" width="61.087" height="61.087" rx="3" fill="#c9a227" opacity="1" transform="rotate(-90.0 1208.7400000000002 225.86000000000004)"/>
@@ -587,20 +587,21 @@
 <line x1="690.0" y1="351.65999999999974" x2="1337.5" y2="351.65999999999974" stroke="#fff" stroke-width="2" stroke-dasharray="6 4"/>
 <text x="1097.0" y="500.3999999999996" font-size="16" fill="#fff">XIAO ESP32-S3 (top row of its edge pads)</text>
 <line x1="1481.8000000000002" y1="256.1999999999998" x2="1369.6899999999998" y2="317.25" stroke="#222" stroke-width="2" marker-end="url(#ar)"/>
-<text x="1481.8000000000002" y="250.19999999999982" font-size="18" font-weight="700" fill="#d62828" text-anchor="start">✗ REMOVE C64 and C65</text>
-<text x="1481.8000000000002" y="271.1999999999998" font-size="15" font-weight="400" fill="#1b1b1b" text-anchor="start">the two tiny 300 pF capacitors,</text>
-<text x="1481.8000000000002" y="292.1999999999998" font-size="15" font-weight="400" fill="#1b1b1b" text-anchor="start">each from a mic pin to GND</text>
+<text x="1481.8000000000002" y="250.19999999999982" font-size="18" font-weight="700" fill="#e07a00" text-anchor="start">LEAVE C64 and C65 ON</text>
+<text x="1481.8000000000002" y="271.1999999999998" font-size="15" font-weight="400" fill="#1b1b1b" text-anchor="start">300 pF NFC capacitors. The ESP32</text>
+<text x="1481.8000000000002" y="292.1999999999998" font-size="15" font-weight="400" fill="#1b1b1b" text-anchor="start">drives these pins hard enough.</text>
+<text x="1481.8000000000002" y="313.1999999999998" font-size="15" font-weight="400" fill="#1b1b1b" text-anchor="start">Remove only if Stage 7 audio is bad</text>
 <line x1="1481.8000000000002" y1="250.19999999999982" x2="1327.1399999999999" y2="295.05" stroke="#222" stroke-width="2" marker-end="url(#ar)"/>
 <line x1="1481.8000000000002" y1="426.3999999999996" x2="1395.0941999999998" y2="433.79999999999967" stroke="#222" stroke-width="2" marker-end="url(#ar)"/>
-<text x="1481.8000000000002" y="420.3999999999996" font-size="18" font-weight="700" fill="#2a9d3f" text-anchor="start">✓ KEEP R9 and R10</text>
+<text x="1481.8000000000002" y="420.3999999999996" font-size="18" font-weight="700" fill="#2a9d3f" text-anchor="start">KEEP R9 and R10</text>
 <text x="1481.8000000000002" y="441.3999999999996" font-size="15" font-weight="400" fill="#1b1b1b" text-anchor="start">0 Ω links that carry the pins</text>
 <text x="1481.8000000000002" y="462.3999999999996" font-size="15" font-weight="400" fill="#1b1b1b" text-anchor="start">from the XIAO to J4. Don't touch</text>
 <text x="1313.1399999999999" y="322.25" font-size="14" font-weight="700" fill="#fff" text-anchor="end">C64</text>
 <text x="1373.3899999999999" y="291.35" font-size="14" font-weight="700" fill="#fff">C65</text>
 <text x="1340.8899999999999" y="438.79999999999967" font-size="14" font-weight="700" fill="#fff" text-anchor="end">R9</text>
 <text x="1398.7941999999998" y="472.6499999999997" font-size="14" font-weight="700" fill="#fff">R10</text>
-<text x="1208.7400000000002" y="106" font-size="15" font-weight="700" fill="#1d5fbf" text-anchor="end">J4 pin 1 = GPIO41</text>
-<text x="1208.7400000000002" y="125" font-size="14" fill="#1b1b1b" text-anchor="end">mic DOUT (Stage 7)</text>
+<text x="1208.7400000000002" y="106" font-size="15" font-weight="700" fill="#1d5fbf" text-anchor="end">J4 pin 1 = GPIO41 (square)</text>
+<text x="1208.7400000000002" y="125" font-size="14" fill="#1b1b1b" text-anchor="end">mic LRCL (Stage 7)</text>
 <line x1="1208.7400000000002" y1="130" x2="1208.7400000000002" y2="194.41000000000005" stroke="#1d5fbf" stroke-width="2" marker-end="url(#ar)"/>
 <text x="1302.72" y="106" font-size="15" font-weight="700" fill="#1d5fbf" text-anchor="start">J4 pin 2 = GPIO42</text>
 <text x="1302.72" y="125" font-size="14" fill="#1b1b1b" text-anchor="start">mic BCLK (Stage 7)</text>
@@ -608,7 +609,7 @@
 <text x="1255.7300000000002" y="283.21000000000004" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">J4 (2 holes)</text>
 <line x1="1042.6100000000001" y1="544.6" x2="1042.6100000000001" y2="397.9099999999999" stroke="#1d5fbf" stroke-width="2" marker-end="url(#ar)"/>
 <text x="1042.6100000000001" y="560.6" font-size="15" font-weight="700" fill="#1d5fbf" text-anchor="middle">D9 = GPIO8</text>
-<text x="1042.6100000000001" y="579.6" font-size="13" fill="#1b1b1b" text-anchor="middle">mic LRCL (Stage 7)</text>
+<text x="1042.6100000000001" y="579.6" font-size="13" fill="#1b1b1b" text-anchor="middle">mic DOUT (Stage 7)</text>
 <line x1="854.6499999999996" y1="544.6" x2="854.6499999999996" y2="397.9099999999999" stroke="#e07a00" stroke-width="2" marker-end="url(#ar)"/>
 <text x="854.6499999999996" y="560.6" font-size="15" font-weight="700" fill="#e07a00" text-anchor="middle">3V3</text>
 <text x="854.6499999999996" y="579.6" font-size="13" fill="#1b1b1b" text-anchor="middle">mic power (Stage 7)</text>
@@ -618,28 +619,27 @@
 <line x1="690" y1="617.6" x2="875" y2="617.6" stroke="#1b1b1b" stroke-width="3"/>
 <text x="885" y="622.6" font-size="14" fill="#1b1b1b">5 mm. C64/C65 are 1.0 × 0.5 mm (0402): use a magnifier</text>
 <rect x="680" y="736" width="1060" height="424" fill="#fff" stroke="#ddd"/>
-<text x="700" y="770" font-size="20" font-weight="700" fill="#1b1b1b">Why: on this board, GPIO41 and GPIO42 are wired for NFC</text>
+<text x="700" y="770" font-size="20" font-weight="700" fill="#1b1b1b">Why nothing comes off: the mic’s weak output avoids the NFC capacitors</text>
 <text x="700" y="796" font-size="15" fill="#1b1b1b">XIAO GPIO41 → R9 (0 Ω) → J4 pin 1, with C64 (300 pF) to GND.</text>
 <text x="700" y="816" font-size="15" fill="#1b1b1b">XIAO GPIO42 → R10 (0 Ω) → J4 pin 2, with C65 (300 pF) to GND.</text>
-<text x="700" y="840" font-size="15" fill="#1b1b1b">The mic's 1 MHz clock and data can't drive 300 pF cleanly, so the caps come off. R9/R10 stay: they are the connection.</text>
+<text x="700" y="840" font-size="15" fill="#1b1b1b">Only the ESP32 drives GPIO41/42 (clock, word select), at full strength. The mic's data output goes to D9, which has nothing on it.</text>
 <circle cx="716" cy="876" r="16" fill="#e07a00"/>
 <text x="716" y="881" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">6a</text>
-<text x="744" y="882" font-size="17" font-weight="700" fill="#1b1b1b">Remove</text>
-<text x="850" y="882" font-size="15" fill="#1b1b1b">Unplug USB and the panel ribbon. Flux both caps. Iron ~330 °C: heat one end, then the other,</text>
-<text x="850" y="902" font-size="15" fill="#1b1b1b">nudge the part off. Wick the pads clean.</text>
+<text x="744" y="882" font-size="17" font-weight="700" fill="#1b1b1b">Beep test</text>
+<text x="850" y="882" font-size="15" fill="#1b1b1b">Unpowered, meter on continuity. J4-1↔J4-2 silent. D9↔GND/3V3/D8/D10 silent. J4-1/J4-2↔GND:</text>
+<text x="850" y="902" font-size="15" fill="#1b1b1b">at most a very short chirp.</text>
 <circle cx="716" cy="938" r="16" fill="#e07a00"/>
 <text x="716" y="943" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">6b</text>
-<text x="744" y="944" font-size="17" font-weight="700" fill="#1b1b1b">Beep test</text>
-<text x="850" y="944" font-size="15" fill="#1b1b1b">Multimeter on continuity, unpowered. J4-1↔GND, J4-2↔GND, J4-1↔J4-2, D9↔GND/3V3: all must be</text>
-<text x="850" y="964" font-size="15" fill="#1b1b1b">silent.</text>
-<circle cx="716" cy="1000" r="16" fill="#e07a00"/>
-<text x="716" y="1005" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">6c</text>
-<text x="744" y="1006" font-size="17" font-weight="700" fill="#1b1b1b">Toggle test</text>
-<text x="850" y="1006" font-size="15" fill="#1b1b1b">USB in, upload T5_pins, meter on DC V. J4-1 reads 3.3 V only for GPIO41, J4-2 only for</text>
-<text x="850" y="1026" font-size="15" fill="#1b1b1b">GPIO42, D9 only for GPIO8.</text>
-<circle cx="716" cy="1062" r="16" fill="#2a9d3f"/>
-<text x="716" y="1067" font-size="16" font-weight="700" fill="#fff" text-anchor="middle">✓</text>
-<text x="744" y="1068" font-size="17" font-weight="700" fill="#1b1b1b">Finish</text>
-<text x="850" y="1068" font-size="15" fill="#1b1b1b">Mark J4 pin 1 with a pen. Reconnect the panel and re-run T3_display to prove the display</text>
-<text x="850" y="1088" font-size="15" fill="#1b1b1b">still works.</text>
+<text x="744" y="944" font-size="17" font-weight="700" fill="#1b1b1b">Toggle test</text>
+<text x="850" y="944" font-size="15" fill="#1b1b1b">USB in, upload T5_pins, meter on DC V. J4-1 reads 3.3 V only for GPIO41, J4-2 only for</text>
+<text x="850" y="964" font-size="15" fill="#1b1b1b">GPIO42, D9 only for GPIO8.</text>
+<circle cx="716" cy="1000" r="16" fill="#2a9d3f"/>
+<text x="716" y="1005" font-size="16" font-weight="700" fill="#fff" text-anchor="middle">✓</text>
+<text x="744" y="1006" font-size="17" font-weight="700" fill="#1b1b1b">Finish</text>
+<text x="850" y="1006" font-size="15" fill="#1b1b1b">Mark J4 pin 1 (the square pad) with a pen. Then Stage 7: wire the mic with 5 wires.</text>
+<circle cx="716" cy="1062" r="16" fill="#d62828"/>
+<text x="716" y="1067" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">!</text>
+<text x="744" y="1068" font-size="17" font-weight="700" fill="#1b1b1b">Fallback</text>
+<text x="850" y="1068" font-size="15" fill="#1b1b1b">Only if Stage 7 recordings crackle and GAIN doesn't fix it: remove C64/C65, or ask a repair</text>
+<text x="850" y="1088" font-size="15" fill="#1b1b1b">shop to.</text>
 </svg>

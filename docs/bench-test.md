@@ -12,7 +12,7 @@ If a stage fails, you then know exactly which part or joint is at fault.
 | 3 | 3 buttons | `T2_buttons` | No |
 | 4 | e-paper display (5.83") | `T3_display` | No |
 | 5 | Battery: polarity, voltage, charging (**when you have the battery**) | `T4_battery` | No |
-| 6 | Mic pins: rework + pin check | `T5_pins` | **Yes**: remove C64, C65 |
+| 6 | Mic pins: check | `T5_pins` | No |
 | 7 | Microphone: level + recordings | `T6_mic` + `tools/rec_to_wav.py` | **Yes**: 5 wires |
 | 8 | Bluetooth to the iPhone | `T7_ble` | No |
 | 9 | Current draw: awake, BLE, sleep (**when you have the battery**) | `T8_power` | No |
@@ -216,45 +216,34 @@ runs on battery alone.
 
 ---
 
-## Stage 6: mic pins: rework and check (`T5_pins`)
+## Stage 6: mic pin check (`T5_pins`): no soldering
 
-GPIO41 and GPIO42 reach the J4 header through NFC-tuning capacitors **C64** and
-**C65** (300 pF each to GND, 0402 size, next to J4). These must come off before
-the mic can work.
-
-![Stage 6 layout: where C64, C65, R9, R10, J4 and the XIAO pads are](img/stage6.png)
+![Stage 6 layout: J4, C64, C65, R9, R10 and the XIAO pads](img/stage6.png)
 
 Drawn to scale from Seeed's EE04 V1.2 KiCad board file
 ([SVG version](img/stage6.svg)).
 
-### 6a. Remove C64 and C65
+**Nothing comes off the board.** GPIO41 and GPIO42 reach the J4 holes with a
+300 pF NFC capacitor to GND on each (C64, C65). The mic is wired so those two pins
+carry only signals the ESP32 drives itself (the clock and word select), at full
+drive strength. The mic's own data output goes to D9 (GPIO8), which has nothing on
+it. See `docs/wiring.md` § 2 for the reasoning. Stage 7 proves it with real audio.
 
-1. **Unplug USB and the battery.** Remove the panel FPC (open the latch, pull it
-   straight out) so the glass is out of the way.
-2. Find J4: two through-holes labelled for NFC, near the XIAO, at the top edge.
-   C64 and C65 are the two tiny parts beside it. Zoom a photo to read the
-   silkscreen.
-3. Flux both parts. With the iron at about 330 °C, heat one end and then the other
-   quickly, or use two irons/tweezers, and slide the part off. Clean the pads
-   with wick.
-4. Don't touch **R9 and R10** (0 Ω links, also next to J4). They must stay.
+### 6a. Beep checks (unpowered)
 
-### 6b. Continuity checks (unpowered)
-
-Multimeter on beep/continuity:
+Unplug USB. Multimeter on beep/continuity:
 
 | Probe | To | Expect |
 |---|---|---|
-| J4 pin 1 | GND | **No beep** (proves C64 is gone and there's no bridge) |
-| J4 pin 2 | GND | No beep |
 | J4 pin 1 | J4 pin 2 | No beep |
 | XIAO D9 | GND, 3V3, D8, D10 | No beep |
+| J4 pin 1, J4 pin 2 | GND | No steady beep. A very short chirp is normal (C64/C65 charging) |
 
-### 6c. Pin toggle
+### 6b. Pin toggle
 
-1. Plug in USB, upload `T5_pins`.
-2. With the multimeter on DC V (black probe on GND), probe each point while the
-   Serial Monitor names it:
+1. Plug in USB, upload `T5_pins`, Serial Monitor at 115200.
+2. Multimeter on DC V, black probe on GND (TP8 or the XIAO's GND pad).
+3. Probe each point while the Serial Monitor names it:
 
 | Serial says HIGH on | Probe | Expect |
 |---|---|---|
@@ -262,14 +251,22 @@ Multimeter on beep/continuity:
 | GPIO42 | J4 pin 2 | ~3.3 V |
 | GPIO8 | XIAO D9 | ~3.3 V |
 
-3. Reconnect the panel and run `T3_display` once more, to prove the rework didn't
-   disturb the display.
+✅ **Pass:** each point reads 3.3 V only when its own GPIO is HIGH.
 
-✅ **Pass:** each pad reads 3.3 V only when its own GPIO is HIGH, and the display
-still works.
+**Which J4 hole is pin 1?** The square pad, and the one that reads 3.3 V when
+GPIO41 is HIGH. Mark it with a pen.
 
-**Which J4 hole is pin 1?** Find it by testing: whichever reads 3.3 V when GPIO41
-is HIGH is pin 1. Mark it with a pen.
+### Fallback (only if Stage 7 audio is bad)
+
+If Stage 7 recordings crackle or buzz and changing `GAIN` doesn't fix it, the
+capacitors may be the cause. Removing C64 and C65 is then the fix:
+- flux both;
+- heat each end at about 330 °C and nudge the part off;
+- clean the pads with wick;
+- keep R9 and R10.
+
+If you'd rather not, a phone repair shop or makerspace can do it in a few minutes:
+show them the drawing above.
 
 ---
 
@@ -285,8 +282,8 @@ EE04:
 | 3V | XIAO **3V3** pin (not TP6, which is a different 3.3 V rail) |
 | GND | XIAO **GND** pin, or TP5/TP8 |
 | BCLK | **J4 pin 2** (GPIO42) |
-| DOUT | **J4 pin 1** (GPIO41) |
-| LRCL | XIAO **D9** (GPIO8) |
+| LRCL | **J4 pin 1** (GPIO41) |
+| DOUT | XIAO **D9** (GPIO8) |
 | SEL | Bridge to the breakout's own GND pad |
 
 - Put a piece of Kapton under the breakout so it can't short against the board.
@@ -302,9 +299,9 @@ EE04:
 ✅ **Pass:** the meter clearly follows your voice.
 
 ❌ **No change, or rms stuck at 0 or full scale:**
-- Check BCLK/DOUT aren't swapped (J4 pin 1 vs 2).
+- Check the wires: BCLK on J4 pin 2, LRCL on J4 pin 1, DOUT on D9.
 - Check SEL is on GND.
-- Re-check that C64/C65 are gone.
+- Crackle or buzz that `GAIN` doesn't fix: see Stage 6, Fallback.
 
 ### 7c. Recordings
 
@@ -479,7 +476,7 @@ enclosure v0.3.
 | User input | 3 |
 | Display + which driver | 4 |
 | Battery read + charge | 5 |
-| Rework + free pins | 6 |
+| Free mic pins | 6 |
 | Audio capture quality | 7 |
 | Phone link | 8 |
 | Power budget | 9 |
@@ -502,7 +499,7 @@ Copy this into a new file, `docs/bench-results.md`, and fill it in.
 | 3 Buttons | | ☐ ☐ | |
 | 4 Display | | ☐ ☐ | Working PANEL = ___ ; full ___ ms ; partial ___ ms ; readable at ___ m |
 | 5 Battery | | ☐ ☐ | Meter ___ V vs sketch ___ V ; charging rise ☐ |
-| 6 Rework + pins | | ☐ ☐ | J4 pin 1 marked: ☐ |
+| 6 Pin check | | ☐ ☐ | J4 pin 1 marked: ☐ |
 | 7 Mic | | ☐ ☐ | GAIN used: ___ ; clip quality: ; meeting-distance clip: |
 | 8 BLE | | ☐ ☐ | Burst ___ KB/s ; range ___ m |
 | 9 Power | | ☐ ☐ | Idle ___ mA ; BLE ___ mA ; sleep ___ µA |

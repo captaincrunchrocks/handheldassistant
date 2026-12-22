@@ -1,4 +1,4 @@
-// T6 - Microphone: SPH0645 on I2S. BCLK=GPIO42, WS=GPIO8, DATA=GPIO41, SEL=GND (left).
+// T6 - Microphone: SPH0645 on I2S. BCLK=GPIO42 (J4-2), WS=GPIO41 (J4-1), DATA=GPIO8 (D9), SEL=GND (left).
 // Needs Arduino-ESP32 core 3.x (ESP_I2S library is built in).
 //
 // Idle: prints a level meter twice a second. Speak and watch it move.
@@ -7,10 +7,14 @@
 // (Close the Arduino Serial Monitor first: only one program can open the port.)
 
 #include <ESP_I2S.h>
+#include "driver/gpio.h"
 
-#define PIN_BCLK 42
-#define PIN_WS   8
-#define PIN_DIN  41
+// No-rework mapping: the mic's data goes to GPIO8 (D9), which has nothing on it.
+// GPIO41/42 keep the EE04's 300 pF NFC capacitors (C64/C65); only the ESP32 drives
+// them, at full drive strength (set after i2s.begin).
+#define PIN_BCLK 42   // J4 pin 2
+#define PIN_WS   41   // J4 pin 1
+#define PIN_DIN  8    // XIAO D9
 #define KEY0     2
 
 const int RATE = 16000;
@@ -45,6 +49,8 @@ void setup() {
     Serial.println("FAIL: I2S init");
     while (1) delay(1000);
   }
+  gpio_set_drive_capability((gpio_num_t)PIN_BCLK, GPIO_DRIVE_CAP_3);   // strongest: drives C65
+  gpio_set_drive_capability((gpio_num_t)PIN_WS, GPIO_DRIVE_CAP_3);     // drives C64
   Serial.println("=== T6 mic === speak to see the meter; hold KEY0 to record");
 }
 

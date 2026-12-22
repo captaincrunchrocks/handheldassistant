@@ -192,7 +192,9 @@ the bench tests, using the real panel and FPC measurements.
 ## 8. Open questions
 
 1. ~~Which EE04 pins are free for the mic?~~ Answered from the KiCad files: GPIO8
-   (D9), GPIO41 and GPIO42 (via J4). C64 and C65 must be removed (see wiring.md).
+   (D9), GPIO41 and GPIO42 (via J4). No rework: the mic's data goes to GPIO8, and
+   the ESP32 drives C64/C65 on GPIO41/42 (see wiring.md). Removing them is the
+   fallback if audio is poor.
 2. Which driver chip is in this 5.83" panel: EK79655/GD7965 (`T3` PANEL 5) or
    UC8179 (PANEL 6)? `T3_display` answers this.
 3. EE04 sleep current with the battery switch on: measure it.

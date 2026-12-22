@@ -13,15 +13,19 @@
 //   flags bit0 = sent from backlog (late)
 
 #include <ESP_I2S.h>
+#include "driver/gpio.h"
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLE2902.h>
 #include <atomic>
 #include "ima_adpcm.h"
 
-#define PIN_BCLK 42
-#define PIN_WS   8
-#define PIN_DIN  41
+// No-rework mapping: the mic's data goes to GPIO8 (D9), which has nothing on it.
+// GPIO41/42 keep the EE04's 300 pF NFC capacitors (C64/C65); only the ESP32 drives
+// them, at full drive strength (set after i2s.begin).
+#define PIN_BCLK 42   // J4 pin 2
+#define PIN_WS   41   // J4 pin 1
+#define PIN_DIN  8    // XIAO D9
 #define KEY0     2
 
 #define SVC_UUID    "7a1e0001-4d2b-4c1e-9b8a-6a5f00c0ffee"
@@ -139,6 +143,8 @@ void setup() {
   if (!i2s.begin(I2S_MODE_STD, RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT)) {
     Serial.println("FAIL: I2S init"); while (1) delay(1000);
   }
+  gpio_set_drive_capability((gpio_num_t)PIN_BCLK, GPIO_DRIVE_CAP_3);   // strongest: drives C65
+  gpio_set_drive_capability((gpio_num_t)PIN_WS, GPIO_DRIVE_CAP_3);     // drives C64
 
   BLEDevice::init("HA-Meeting");
   BLEDevice::setMTU(247);
