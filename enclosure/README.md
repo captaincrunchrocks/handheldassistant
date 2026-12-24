@@ -1,4 +1,10 @@
-# Enclosure v0.4: display + remote (draft, black PLA)
+# Enclosure v0.4.1: display + remote (draft, black PLA)
+
+**v0.4.1 changes (reprint these if you printed v0.4):** `remote_tub` and `remote_lid` had corner walls only
+0.08 mm thick, inside corners that the square board and holder corners did not fit, and a lid lip that hit the
+screw posts. The outer corner radius is now 6 mm (was 11), and the overall size is unchanged. `display_stand` had a
+stray 0.01 mm sheet across the bottom of the screen. The other STLs are the same. The pictures in `previews/`
+still show the v0.4 corners.
 
 Two separate printed devices:
 

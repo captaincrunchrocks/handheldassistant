@@ -1,4 +1,4 @@
-// Handheld Assistant v0.4 - REMOTE (push-to-talk mic), draft
+// Handheld Assistant v0.4.1 - REMOTE (push-to-talk mic), draft
 // ESP32-S3-1N16R8 dev board (DevKitC-1 clone) + SPH0645 mic + 12 mm push button +
 // TP4056 USB-C charger + one 18650 in a holder. Print in black PLA. Units mm.
 // Values marked [MEASURE] are estimates: measure your parts before printing.
@@ -26,8 +26,8 @@ sw    = [12.0, 12.0, 7.3];    // 12 x 12 tactile switch incl. stem (without its 
 perf  = [48, 20, 1.6];        // strip of perfboard the switch is soldered to
 
 // ---------- case ----------
-wall = 2.4; floor_t = 2.0; lid_t = 2.2; clr = 0.4; r_out = 11;
-cav_r = 3;            // inside corner radius: small, so square parts reach the ends
+wall = 2.4; floor_t = 2.0; lid_t = 2.2; clr = 0.4; r_out = 6;   // keep small: a larger radius leaves no wall outside the square inside corners
+cav_r = 1;            // inside corner radius: square board and holder corners must clear it
 L  = hold[0] + 2 * clr + 2 * wall + 10;       // ~92.6: 7 mm at the front end for the screw posts
 Wd = hold[1] + 2.5 + dev[1] + 2 * clr + 2 * wall;   // ~55.1
 Hz = 30.0;                                    // total height
@@ -113,6 +113,8 @@ module lid() {
       translate([wall + clr, wall + clr, split - 2]) difference() {
         rrect(L - 2 * wall - 2 * clr, Wd - 2 * wall - 2 * clr, 2.01, cav_r - clr);
         translate([1.4, 1.4, -1]) rrect(L - 2 * wall - 2 * clr - 2.8, Wd - 2 * wall - 2 * clr - 2.8, 5, 0.8);
+        // clear the tub's front screw posts
+        for (p = posts()) translate([p[0] - wall - clr, p[1] - wall - clr, -1]) cylinder(d = 7.1, h = 2.99);
       }
     }
     // button well: a shallow dish so the thumb finds it without looking

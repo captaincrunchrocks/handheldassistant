@@ -1,4 +1,4 @@
-// Handheld Assistant v0.4 - DISPLAY case (EE04 + Waveshare 5.83" 648x480), draft
+// Handheld Assistant v0.4.1 - DISPLAY case (EE04 + Waveshare 5.83" 648x480), draft
 // Print in black PLA. Units mm. Values marked [MEASURE] are from datasheets or
 // estimates: check them against your parts before printing.
 //
@@ -133,7 +133,7 @@ module stand() {
     // low front lip: hides only the bottom bezel, never the screen
     intersection() {
       translate([-1, -1, 12]) cube([sw + 2, sd + 2, 40]);                                     // above z = 12
-      translate([-1, 22, 6]) rotate([-tilt, 0, 0]) translate([0, -80, -20]) cube([sw + 2, 80 - 0.01, 100]);   // in front of the groove
+      translate([-1, 22, 6]) rotate([-tilt, 0, 0]) translate([0, -80, -20]) cube([sw + 2, 80 + 0.01, 100]);   // in front of the groove (overlaps it, so no skin is left)
     }
     // thumb cut-outs so the display lifts out easily
     for (x = [14, sw - 14]) translate([x, 30, sh + 2]) rotate([90, 0, 0]) cylinder(d = 16, h = 40, center = true);
