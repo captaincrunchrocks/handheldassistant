@@ -136,7 +136,8 @@ re-upload.
 counts. A 2 s hold reads about 2000 ms.
 
 Keys (looking at the board): KEY0 is nearest the USB end, then KEY1, KEY2,
-then RST.
+then RST. **If your board is marked KEY1–KEY3:** KEY1 is this guide's KEY0, KEY2 is
+KEY1, and KEY3 is KEY2. The sketches print KEY0–KEY2.
 
 ---
 
