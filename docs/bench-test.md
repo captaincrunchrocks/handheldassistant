@@ -376,7 +376,7 @@ the clip without clipping.
    to enable notifications. A number should count up every second.
 4. On **…0002**, tap the up-arrow, choose UTF-8, write `hello`. The Serial Monitor
    should print `Phone wrote: hello`.
-5. With notifications on, press **KEY0** for a burst test and note the KB/s it
+5. With notifications on, press **KEY0** (marked KEY1 on some boards) for a burst test and note the KB/s it
    prints.
 6. Walk away with the phone and note where the connection drops (through one wall,
    at 5 m, at 10 m).
@@ -788,7 +788,7 @@ Copy this into a new file, `docs/bench-results.md`, and fill it in.
 | 3 Buttons | | ☐ ☐ | |
 | 4 Display | | ☐ ☐ | Working PANEL = ___ ; full ___ ms ; partial ___ ms ; readable at ___ m |
 | 5 Battery | | ☐ ☐ | Meter ___ V vs sketch ___ V ; charging rise ☐ |
-| 8 BLE | | ☐ ☐ | Burst ___ KB/s ; range ___ m |
+| 8 BLE | | ☐ ☐ | Burst 66.6 KB/s (sketch figure, upper bound) ; range ___ m |
 | 9 Power | | ☐ ☐ | Idle ___ mA ; BLE ___ mA ; sleep ___ µA |
 | 11 Remote board | | ☐ ☐ | Flash ___ MB ; PSRAM ___ KB ; regulator marking: ______ |
 | 12 Remote mic | | ☐ ☐ | LED green/red ☐ ; rms quiet ___ / talking ___ ; LED pin if not 48: ___ |
