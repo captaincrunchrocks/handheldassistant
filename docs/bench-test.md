@@ -74,7 +74,8 @@ manual (§ Results log).
 2. *File → Preferences → Additional boards manager URLs*, add:
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
 3. *Tools → Board → Boards Manager*: install **esp32 by Espressif Systems**,
-   version **3.x**. T6 needs 3.x.
+   version **3.3.13** (any 3.3.x). **Not 4.0**: it has no `BLEDevice.h`, which T7, T9,
+   T10 and R1 need. Don't accept the IDE's offer to update it.
 4. *Tools → Manage Libraries*: install **GxEPD2** (by Jean-Marc Zingg). Accept
    **Adafruit GFX** when asked.
 5. Board settings, every time:
