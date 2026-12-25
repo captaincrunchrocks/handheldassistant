@@ -20,13 +20,13 @@ If a stage fails, you then know exactly which part or joint is at fault.
 | **11** | **Remote: dev board alive, flash, PSRAM, regulator** | `T1_hello` | No |
 | **12** | **Remote: mic + button, LED, level** | `R1_remote` | Breadboard or perfboard; **nothing on the XIAO** |
 | **13** | **Remote → display → Pi: push-to-talk, meeting, dropouts** | `R1_remote` + `T10_relay` + `tools/meeting_recv.py` | No |
-| **14** | **Remote on its own battery (TP4056 + 18650)** | `R1_remote` | Yes: 4 wires on the TP4056 / holder |
+| **14** | **Remote on its own battery (6-pad TP4056 + 650 mAh pouch cell)** | `R1_remote` | Yes: charger resistor, switch, diode, fuse and cell wires |
 | **15** | **Hub on the Pi: tests, then a real Claude extraction** | `hub/` | No |
 | **16** | **Speech-to-text: English, Egyptian Arabic, mixed** | Stage 13 clips + `hub/stt.py` | No |
 | **17** | **Claude → screen: a pin from a Claude chat shows on the e-ink** | `T10_relay` + `tools/screen_push.py` | No |
 
 **What changed (v0.4):** the mic is no longer on the EE04. It lives in a separate
-remote (ESP32-S3 dev board + SPH0645 + one big button + 18650), so you don't talk
+remote (ESP32-S3 dev board + SPH0645 + one big button + a 650 mAh cell), so you don't talk
 at the screen and the two can sit apart. The EE04 now relays: it connects to the
 remote over Bluetooth, shows its status, and passes the audio on to the phone (or
 the Pi). That also means **no soldering on the XIAO / EE04 at all**: Stages 6 and
@@ -510,7 +510,7 @@ The remote is the **ESP32-S3-1N16R8 dev board** (a DevKitC-1 clone: 16 MB flash,
 3. **Regulator check (photo please).** Find the 3-pin regulator next to the
    USB ports and read its marking:
 
-   | Marking | Means | On an 18650 (3.0–4.2 V) |
+   | Marking | Means | On the battery (3.0–4.2 V, less about 0.3 V in the diode) |
    |---|---|---|
    | `AMS1117-3.3` / `1117` (big SOT-223) | ~1.1 V dropout | **Browns out** below about 4.4 V in: the remote would reset on battery |
    | `ME6211`, `HT7333`, `RT9013`, `SGM2019`, `AP2112` (small SOT-23-5) | 0.1–0.3 V dropout | Fine down to about 3.5 V |
@@ -611,43 +611,65 @@ start and the end (the heap should not keep falling).
 
 ---
 
-## Stage 14: remote on its own battery (TP4056 + 18650)
+## Stage 14: remote on its own battery (6-pad TP4056 + one 650 mAh pouch cell)
 
-**Polarity first.** A reversed 18650 will destroy the TP4056 and can heat the cell.
+You need rows 9a–9f of `docs/bom.md`. **Don't charge the cell until step 3 is done**:
+as sold, these chargers usually push about 1 A, which is 1.5 C for this cell.
 
-1. Put the cell in the holder. With the multimeter, check holder red = + (about
-   3.6–4.2 V).
-2. Look at your TP4056 module:
-   - **6 pads (B+, B−, OUT+, OUT−, IN+, IN−)** is the version with protection
-     (DW01 + 8205 chips). Use **OUT+ / OUT−** for the board. Good.
-   - **4 pads (B+, B−, + , −)** has no protection: nothing stops the cell going
-     flat below 3 V. Avoid running it flat, and tell me so we can add a low-voltage
-     cut-off in firmware.
-3. Wire (USB unplugged):
+**Work safely.** Do this on a clear, non-flammable surface, and don't leave a charging
+cell alone. Never cut both cell wires at once, press on the cell, or solder on the
+cell itself. If it gets hot, swells, hisses or smells, stop, move away and don't use it.
+
+1. **Isolate it.** On the one that's already wired, both OUT wires are black and they
+   are live. Tape over each bare end separately now. Then take the cell off the charger:
+   unsolder one wire, tape its end, then the other. Later, use red for OUT+.
+2. **Check the cell.** It should be flat, with no swelling, dents, punctures or smell.
+   Compare its thickness with the other two, and clear away any loose strands of wire.
+   If in doubt, use another one. Red to black should read 3.0–4.2 V. Below 2.5 V, don't
+   charge it. Write the thickness down: the case allows 8 mm, plus room for swelling.
+3. **Change the charge resistor, with no cell and no USB connected.**
+   - Find the one that sets the current: it runs from **pin 2 (PROG)** of the chip marked
+     4056 to ground, and usually reads about 1.2 kΩ. On your board it's probably R3.
+     That's a guess from a photo, so confirm it with the meter.
+   - Replace it with **3.9 kΩ**. Measure pin 2 to ground again: about 3.9 kΩ.
+4. **Use only a 6-pad module** (B+, B−, OUT+, OUT−, IN+, IN−) with the DW01 and 8205
+   chips. Four-pad ones have no protection, so don't use one here.
+5. **Wire it, cell last.** Solder and sleeve every joint. Jumper sockets don't fit under
+   the board in the case.
 
    | From | To |
    |---|---|
-   | holder + | TP4056 B+ |
-   | holder − | TP4056 B− |
-   | TP4056 OUT+ | dev board **5V** pin |
-   | TP4056 OUT− | dev board **GND** |
+   | charger OUT+ (red) | slide switch, middle leg |
+   | slide switch, one end leg | Schottky diode, plain end |
+   | diode, **striped** end | dev board **5V** pin |
+   | charger OUT− (black) | dev board **GND** |
+   | cell − (black) | charger **B−** |
+   | cell + (red) | fuse, then charger **B+** |
 
-   ⚠️ **Never plug USB into the dev board while the battery is connected**: the 5V
-   pin would back-feed the TP4056 output. Charge through the TP4056's USB-C, and
-   program with the battery unplugged (the enclosure has a gap for both).
-4. Switch on. Measure the **3V3 pin** with the cell at about 4.1 V, and again at
-   about 3.6 V (after some use):
-   - 3.25–3.35 V both times → the regulator is low-dropout; you're done.
-   - Falls well below 3.2 V, or the board resets when you talk → that's the
-     AMS1117 case (Stage 11). Options: swap the regulator for an ME6211-3.3
-     (5 solder joints on the dev board, not the XIAO), or add a small 5 V boost
-     module between the TP4056 and the 5V pin.
-5. Charge: plug USB-C into the **TP4056**. Red LED = charging, blue/green = full.
-6. Run a 1-hour meeting on battery (Stage 13d) and note the cell voltage before and
-   after.
+   Fill the B− hole completely: on the one in the photo it's only partly soldered.
+   Before the cell goes on, check with the meter that OUT+ and OUT− aren't shorted and
+   that the switch really opens the circuit. Then join cell −, and cell + last.
+   If the output stays at 0 V, plug in the charger for a moment to wake the protection.
 
-✅ **Pass:** the 3V3 pin stays ≥ 3.2 V, there are no resets during a meeting, and
-charging works.
+   ⚠️ **Never plug USB into the dev board while the cell is connected.** The diode is
+   there as a backstop for that mistake, not as permission. To program it, open the case
+   and disconnect the cell first. The case has no opening for the board's USB ports.
+6. **First charge, switch off.** Put the meter in the cell's + wire on its 10 A range and
+   plug USB-C into the **charger**. Expect about **0.3 A** and never above 0.35 A. If it's
+   higher, unplug it: the resistor is wrong. The cell should stay cool. From empty it
+   takes about 2.5–3 hours, and it should end at 4.15–4.25 V.
+7. **Switch on.** Measure the **3V3 pin** while the remote is sending audio, with the cell
+   at about 4.1 V and again at about 3.7 V. The diode takes about 0.3 V, so 3V3 will sag
+   as the cell runs down:
+   - 3.2 V or more both times: good.
+   - 3.0–3.2 V at 3.7 V: it works, but you'll lose the last part of the charge.
+   - Below 3.0 V, or it resets when you talk: probably the AMS1117 case (Stage 11). Fit an
+     ME6211-3.3 regulator, or a small 5 V boost module after the switch. Keep the diode.
+8. **Run a 1-hour meeting** on battery (Stage 13d). Note the cell voltage before and
+   after. 650 mAh should last about 5–8 hours at 70–110 mA. That's an estimate.
+
+✅ **Pass:** the charge current is 0.35 A or less, the cell stays cool, 3V3 stays at
+3.0 V or more with no resets during a meeting, and the switch turns everything off.
 
 ---
 
@@ -755,7 +777,7 @@ Copy this into a new file, `docs/bench-results.md`, and fill it in.
 | 11 Remote board | | ☐ ☐ | Flash ___ MB ; PSRAM ___ KB ; regulator marking: ______ |
 | 12 Remote mic | | ☐ ☐ | LED green/red ☐ ; rms quiet ___ / talking ___ ; LED pin if not 48: ___ |
 | 13 Relay | | ☐ ☐ | PTT first word ☐ ; 2 min lost ___ ; remote-away ☐ ; Pi-away ☐ ; 1 h lost ___ / late ___ ; heap start ___ end ___ |
-| 14 Remote battery | | ☐ ☐ | TP4056 pads: 4 / 6 ; 3V3 at 4.1 V ___ / at 3.6 V ___ ; 1 h: cell ___ → ___ V |
+| 14 Remote battery | | ☐ ☐ | Cell thickness ___ mm ; charge resistor ___ kΩ ; charge current ___ A ; 3V3 at 4.1 V ___ / at 3.7 V ___ ; 1 h: cell ___ → ___ V |
 | 15 Hub | | ☐ ☐ | test_hub ☐ ; EN extraction ☐ ; AR ☐ ; mixed ☐ |
 | 16 STT | | ☐ ☐ | Whisper ___ : EN ___ % / AR ___ % / mixed ___ % ; Apple: EN ___ / AR ___ / mixed ___ |
 | 17 Claude ↔ screen | | ☐ ☐ | --text ☐ ; hub → screen ☐ ; Claude pin ☐ ; Claude reads list ☐ |

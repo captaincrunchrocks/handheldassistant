@@ -24,7 +24,7 @@ read the same data in a chat through a connector, and pin things to the screen.
 ```
  Remote ──BLE──► Display (EE04) ──BLE──► iPhone app ──HTTPS──► Hub (Pi 4B) ◄──MCP── Claude
  button, mic     relay, e-ink            STT, sync             tasks, events,
- 18650           Today + REC             screen push           meetings, pins
+ 650 mAh cell    Today + REC             screen push           meetings, pins
 ```
 
 On the bench, the Pi runs `tools/meeting_recv.py` and `tools/screen_push.py` in
@@ -35,7 +35,7 @@ place of the app.
 | Device | Parts |
 |---|---|
 | Display | Seeed EE04 (XIAO ESP32-S3 Plus, 8 MB PSRAM), Waveshare 5.83" 648×480 B/W panel, LiPo later |
-| Remote | ESP32-S3-1N16R8 dev board, Adafruit SPH0645 I2S mic, 12 mm button, TP4056 + 18650 |
+| Remote | ESP32-S3-1N16R8 dev board, Adafruit SPH0645 I2S mic, 12 mm button, 6-pad TP4056 + 650 mAh pouch cell |
 | Hub | Raspberry Pi 4B |
 
 ## Docs

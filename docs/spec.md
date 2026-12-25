@@ -1,7 +1,7 @@
 # Spec v0.4: display + remote + phone/hub, shared with Claude
 
 Changes from v0.3:
-- **A separate remote** (ESP32-S3 dev board, SPH0645 mic, one big button, 18650).
+- **A separate remote** (ESP32-S3 dev board, SPH0645 mic, one big button, its own battery).
   You talk into the remote, not at the screen, and the two can sit apart. The mic
   leaves the EE04, so **nothing is soldered on the XIAO / EE04**.
 - The EE04 becomes the **display and relay**: Bluetooth central to the remote,
@@ -20,9 +20,9 @@ Changes from v0.3:
 | R3 | To-do list: add, complete, list | Spoken, in the app, or from a Claude chat |
 | R4 | Calendar: add events, show today and upcoming | Its own store; no Google or Apple sync |
 | R5 | E-ink screen readable across a meeting table | 5.83" 648×480 black/white |
-| R6 | Desk / bag size | Display 133 × 107 × 15 mm; remote 93 × 55 × 30 mm |
+| R6 | Desk / bag size | Display 133 × 107 × 15 mm; remote 86 × 44 × 33 mm |
 | R7 | Lists viewable without the phone | The display keeps the last Today screen (e-ink holds it unpowered) |
-| R8 | Battery: days for the display, a long meeting for the remote | 18650 (1200 mAh) in the remote; LiPo for the display later |
+| R8 | Battery: days for the display, a long meeting for the remote | one 650 mAh pouch cell in the remote; LiPo for the display later |
 | R9 | Room for later development | Both boards are ESP32-S3 with 8 MB PSRAM |
 | R10 | Record a whole meeting (up to 2 h) | **Tap** the remote's button (or KEY0 on the display, or the app) to start/stop |
 | R11 | Recording is visible | Red LED on the remote, **REC mm:ss** on the display. Tell people first: in many places everyone must agree to being recorded |
@@ -193,8 +193,8 @@ SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
 4. iOS background: does a one-hour stream keep arriving with the phone locked? Test
    once the app runs on a phone.
 5. The remote's regulator: low-dropout or AMS1117? **Bench Stages 11 and 14.**
-6. The remote's TP4056: protected (6-pad) or not (4-pad)? If not, add a firmware
-   low-voltage cut-off.
+6. The remote's charge current: is it about 0.3 A after the resistor change?
+   **Bench Stage 14.**
 7. Mic pickup through the remote's grille at 1–2 m (Stage 13b).
 8. Display battery size and current draw (Stages 5 and 9, when the LiPo is bought).
 9. Display driver chip: PANEL 5 or 6 (Stage 4 result still to be logged).
@@ -211,4 +211,4 @@ SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
 | M6 | STT choice | Stage 16 numbers recorded, engine chosen |
 | M7 | App on a phone | Replaces the Pi scripts for one day of real use |
 | M8 | Cases | Both printed, parts fit, buttons work |
-| M9 | Power | Remote: 1 h meeting on the 18650 measured; display: LiPo life measured |
+| M9 | Power | Remote: 1 h meeting on the 650 mAh cell measured; display: LiPo life measured |

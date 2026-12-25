@@ -107,8 +107,8 @@ Everything connects to its header pins. GPIO 35–37 are taken by the OPI PSRAM,
 don't use them; 4–7 are free general-purpose pins on every DevKitC-1 layout.
 
 ```
- 18650 holder           TP4056 (6-pad)                ESP32-S3 dev board
-  + ──────────────────── B+     OUT+ ──────────────────── 5V
+ 650 mAh pouch cell     TP4056 (6-pad)                ESP32-S3 dev board
+  + ──[fuse 1–2 A]────── B+     OUT+ ──[switch]──►|────── 5V   (stripe towards 5V)
   − ──────────────────── B−     OUT− ──────────────────── GND
                          [USB-C: charge here]
 
@@ -131,16 +131,18 @@ don't use them; 4–7 are free general-purpose pins on every DevKitC-1 layout.
 | SPH0645 BCLK / LRCL / DOUT | GPIO4 / GPIO5 / GPIO6 | `R1_remote` sets these |
 | SPH0645 SEL | GND | Left channel |
 | Button | GPIO7 and GND | Internal pull-up; use diagonal legs |
-| 18650 + / − | TP4056 B+ / B− | **Check the holder's polarity with a meter first** |
-| TP4056 OUT+ / OUT− | Board 5V / GND | Goes through the board's own 3.3 V regulator |
+| Cell + (through the fuse) / − | TP4056 B+ / B− | **Check polarity with a meter first.** Change the charge resistor to 3.9 kΩ before the first charge (bench Stage 14) |
+| TP4056 OUT+ | Slide switch, Schottky diode, then board 5V | Goes through the board's own 3.3 V regulator |
+| TP4056 OUT− | Board GND | |
 | RGB LED | GPIO48 (on board) | Some clones use GPIO38 |
 
 **Regulator check (bench Stage 11 and 14).** The cell gives 3.0–4.2 V into the 5V
 pin, and the board's regulator has to make 3.3 V from that. A low-dropout part
-(ME6211, HT7333, RT9013, AP2112) manages it down to about 3.5 V. An **AMS1117**
+(ME6211, HT7333, RT9013, AP2112) manages it down to about 3.8 V at the cell (the diode takes about
+0.3 V), and then 3V3 sags with the cell. An **AMS1117**
 needs about 4.4 V in, so the remote would brown out on battery. Read the marking
 before you rely on the battery.
 
 **Don't connect the dev board's USB while the cell is connected.** On most of
 these boards USB 5 V goes straight to the 5V pin, so it would feed back into the
-TP4056 output. Take the cell out to program; charge through the TP4056's own USB-C.
+TP4056 output. The diode is only a backstop. Disconnect the cell to program; charge through the TP4056's own USB-C.
