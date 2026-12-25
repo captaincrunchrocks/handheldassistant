@@ -145,4 +145,4 @@ before you rely on the battery.
 
 **Don't connect the dev board's USB while the cell is connected.** On most of
 these boards USB 5 V goes straight to the 5V pin, so it would feed back into the
-TP4056 output. The diode is only a backstop. Disconnect the cell to program; charge through the TP4056's own USB-C.
+TP4056 output. The diode is only a backstop. Unplug the cell (2-pin plug, not JST-PH) to program; charge through the TP4056's own USB-C.

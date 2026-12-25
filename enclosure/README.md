@@ -87,7 +87,7 @@ direct summer sun in Egypt.** If that's likely, print the same files in PETG
 | M2 × 6 self-tapping screws (pan head) | 4 | Display back cover → shell bosses |
 | M2 × 16 self-tapping screws | 2 | Remote: from underneath, through the tub posts into the lid |
 | M2 × 5 self-tapping screws | 3 | Remote: button perfboard onto the lid posts |
-| 1 mm clear polycarbonate sheet, 125.8 × 99.9 mm (fills the pocket) | 1 | Optional window in front of the panel. The panel's own glass is the surface without it |
+| 1 mm clear polycarbonate sheet, 125.8 × 99.9 mm (fills the pocket) | 1 | Window in front of the panel. Needed for everyday use: without it the panel's own glass is bare |
 | 0.5 mm foam tape | ~30 cm | Behind the panel (it presses the panel to the bezel), and round the remote's cell. 1 mm foam on the front end of its dev board |
 | Ø8 mm rubber feet | 4 + 4 | Stand and remote bottom (0.8 mm deep pockets) |
 | Kapton tape | — | Over the underside of the button perfboard, and the dev board's header pins |
@@ -124,14 +124,15 @@ The 12 mm tactile switch goes in the middle of a 32 × 32 mm piece of perfboard 
    Trim the joints under the button perfboard, cover them with Kapton, and screw it to the
    three lid posts. Put the cap in first, from inside.
 7. Cell last: thin foam round it, wires towards the button, up and out through the
-   rounded notch. It must drop in without force. **Never press it in.** Connect it, cell −
-   first, then + through the fuse. Sleeve both joints.
+   rounded notch. It must drop in without force. **Never press it in.** Plug it in
+   (2-pin plug, fuse on the cell side). Do no soldering with the cell in the case. The plug's
+   space isn't modelled yet: check that yours fits before you print.
 8. Lid: hook the charging end under the tub's shelf, then lower the front end. No wire may
    be trapped. Fit the 2 × M2 × 16 from below; both screws are outside the cell's bay.
 9. Lanyard: in at the front, round the screw post, out at the side.
 
 ⚠️ **Charging:** use the USB-C on the end, with the switch off, and don't leave it alone.
-**Open the case and disconnect the cell before you use the dev board's own USB-C ports.**
+**Open the case and unplug the cell before you use the dev board's own USB-C ports.**
 
 The case is meant to keep the cell away from sharp and hot parts. It doesn't make a
 damaged cell safe. If the lid ever lifts or the case bulges, stop using it.

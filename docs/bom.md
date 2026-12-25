@@ -26,7 +26,7 @@ Dec 2026). They are not current quotes.
 | 8 | Female-female jumper wires, 200 mm | 10 | 1.50 each (15) | |
 | | **Subtotal** | | **700** | As ordered, before shipping |
 | 9 | Adafruit SPH0645LM4H I2S mic breakout (moved from the display) | 1 | £6.30 | From The Pi Hut order |
-| 9a | DL802535 lithium pouch cell, 3.7 V 650 mAh (owned) | 3 | — | About 8 × 25 × 35 mm from its code [MEASURE]. **Use one. Never join two in parallel** |
+| 9a | DL802535 lithium pouch cell, 3.7 V 650 mAh (owned) | 3 | — | About 8 × 25 × 35 mm from its code [MEASURE]. **Use one. Never join two in parallel, and never plug one into the EE04**: it may charge at up to about 2 A |
 
 ### Still to buy for the remote
 
@@ -36,6 +36,7 @@ Dec 2026). They are not current quotes.
 | 9c | Slide switch, SS12D00 type, 4 mm lever | 1 | On/off, between the charger's OUT+ and the board. Body about 8.6 × 3.6 × 3.6 mm [MEASURE]. Check that it is rated for at least 0.5 A |
 | 9d | Schottky diode, 1 A or more (1N5819, SS14) | 1 | After the switch, stripe towards the board |
 | 9e | Fuse, 1–2 A, wire-ended or resettable | 1 | In the cell's + wire, close to the cell |
+| 9g | 2-pin plug and socket pair with wires, Micro JST 1.25 mm type | 1 | Between the cell and the charger, so the cell can be unplugged. Not JST-PH 2.0: that would fit the EE04's battery socket. Check polarity with a meter |
 | 9f | Heat-shrink sleeving, red and black thin wire | — | Every battery joint is soldered and sleeved |
 
 ## Hub
@@ -48,10 +49,10 @@ Dec 2026). They are not current quotes.
 
 | # | Part | Qty | Notes |
 |---|---|---|---|
-| 11 | 1-cell LiPo for the display, 3.7 V, JST-PH 2.0 | 1 | Room behind the panel for a flat cell of about 1500–2000 mAh. **Check polarity with a meter**: JST-PH has no standard |
+| 11 | 1-cell LiPo for the display, 3.7 V, JST-PH 2.0 | 1 | Room behind the panel for a flat cell of about 1500–2000 mAh. Must be rated for at least 2.04 A charging, unless the EE04's real charge current is confirmed. **Check polarity with a meter**: JST-PH has no standard |
 | 12 | Black PLA | ~150 g | Both cases + the stand (enclosure/README.md) |
 | 13 | M2 self-tapping screws: 4 × 6 mm, 2 × 16 mm, 3 × 5 mm | 9 | |
-| 14 | 1 mm clear polycarbonate, 125.8 × 99.9 mm | 1 | Optional window over the panel |
+| 14 | 1 mm clear polycarbonate, 125.8 × 99.9 mm | 1 | Window over the panel. Needed for everyday use: without it the panel's glass is bare |
 | 15 | Foam tape 0.5 mm and 1 mm, Ø8 mm rubber feet ×8, Kapton tape | — | |
 | 16 | Small perfboard (32 × 32 mm, one corner cut 12 mm) | 1 | Holds the button in the remote's lid |
 | 17 | ME6211-3.3 regulator, or a small 5 V boost module | 1 | **Only if** Stage 11/14 shows the dev board has an AMS1117 |

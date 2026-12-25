@@ -190,6 +190,12 @@ try the other PANEL number.
 surface, and don't leave it unattended for the first charge. If the cell gets hot
 or swells, unplug it and stop.
 
+⚠️ **Never plug a 650 mAh remote cell into the EE04.** Its charger (SY6974B) can't be
+set from firmware, and the SY6974 datasheet default is about 2 A, or 3 C for that cell.
+The USB input limit may reduce it, but we haven't confirmed how the EE04 sets it. Stay
+on USB power until the display has a cell rated for at least 2.04 A charging, or the
+board's real charge current is known.
+
 ### 5a. Polarity check (critical)
 
 JST-PH plugs aren't wired the same way by every seller. A reversed battery can
@@ -625,7 +631,7 @@ cell itself. If it gets hot, swells, hisses or smells, stop, move away and don't
    unsolder one wire, tape its end, then the other. Later, use red for OUT+.
 2. **Check the cell.** It should be flat, with no swelling, dents, punctures or smell.
    Compare its thickness with the other two, and clear away any loose strands of wire.
-   If in doubt, use another one. Red to black should read 3.0–4.2 V. Below 2.5 V, don't
+   If in doubt, use another one. Red to black should read 3.0–4.2 V. Below 3.0 V, don't
    charge it. Write the thickness down: the case allows 8 mm, plus room for swelling.
 3. **Change the charge resistor, with no cell and no USB connected.**
    - Find the one that sets the current: it runs from **pin 2 (PROG)** of the chip marked
@@ -634,8 +640,11 @@ cell itself. If it gets hot, swells, hisses or smells, stop, move away and don't
    - Replace it with **3.9 kΩ**. Measure pin 2 to ground again: about 3.9 kΩ.
 4. **Use only a 6-pad module** (B+, B−, OUT+, OUT−, IN+, IN−) with the DW01 and 8205
    chips. Four-pad ones have no protection, so don't use one here.
-5. **Wire it, cell last.** Solder and sleeve every joint. Jumper sockets don't fit under
-   the board in the case.
+5. **Wire it with the cell unplugged and out of the case.** Solder and sleeve every joint.
+   Jumper sockets don't fit under the board in the case. The cell gets a **2-pin plug**
+   (row 9g), so its live wires are only soldered once: join one lead at a time with the
+   other taped, the shrouded half on the cell side, and the fuse in + on the cell side.
+   Check + and − with the meter before you plug it in for the first time.
 
    | From | To |
    |---|---|
@@ -643,21 +652,26 @@ cell itself. If it gets hot, swells, hisses or smells, stop, move away and don't
    | slide switch, one end leg | Schottky diode, plain end |
    | diode, **striped** end | dev board **5V** pin |
    | charger OUT− (black) | dev board **GND** |
-   | cell − (black) | charger **B−** |
-   | cell + (red) | fuse, then charger **B+** |
+   | cell − (black) | plug, then charger **B−** |
+   | cell + (red) | fuse, plug, then charger **B+** |
 
    Fill the B− hole completely: on the one in the photo it's only partly soldered.
    Before the cell goes on, check with the meter that OUT+ and OUT− aren't shorted and
-   that the switch really opens the circuit. Then join cell −, and cell + last.
+   that the switch really opens the circuit. Then plug the cell in.
    If the output stays at 0 V, plug in the charger for a moment to wake the protection.
 
    ⚠️ **Never plug USB into the dev board while the cell is connected.** The diode is
    there as a backstop for that mistake, not as permission. To program it, open the case
-   and disconnect the cell first. The case has no opening for the board's USB ports.
-6. **First charge, switch off.** Put the meter in the cell's + wire on its 10 A range and
-   plug USB-C into the **charger**. Expect about **0.3 A** and never above 0.35 A. If it's
+   and unplug the cell first. The case has no opening for the board's USB ports.
+6. **First charge, switch off.** Use an inline USB meter on the **charger's** USB-C: this
+   charger's input current is about the same as its charge current. Don't put a
+   multimeter in the cell's wires: left on its 10 A socket, it shorts the cell at the
+   next voltage reading. No USB meter? Then rely on the 3.9 kΩ reading in step 3. Expect about **0.3 A** and never above 0.35 A. If it's
    higher, unplug it: the resistor is wrong. The cell should stay cool. From empty it
    takes about 2.5–3 hours, and it should end at 4.15–4.25 V.
+   **Every charge:** switch off, indoors below about 35 °C, on a non-flammable surface,
+   attended, and unplug when full. With the switch on, the charger never sees the
+   current fall low enough to stop.
 7. **Switch on.** Measure the **3V3 pin** while the remote is sending audio, with the cell
    at about 4.1 V and again at about 3.7 V. The diode takes about 0.3 V, so 3V3 will sag
    as the cell runs down:
