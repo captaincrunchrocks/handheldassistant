@@ -792,8 +792,8 @@ Copy this into a new file, `docs/bench-results.md`, and fill it in.
 | 9 Power | | ☐ ☐ | Idle ___ mA ; BLE ___ mA ; sleep ___ µA |
 | 11 Remote board | | ☑ ☐ | Flash 16 MB ; PSRAM 8192 KB, test PASS ; regulator marking: still to check |
 | 12 Remote mic | | ☑ ☐ | LED green/red ☐ ; rms quiet 14-58 / talking 864-1049 (15 s meeting, 776 packets, 0 dropped) ; LED pin if not 48: ___ |
-| 13 Relay | | ☐ ☐ | PTT first word ☐ ; 2 min lost ___ ; remote-away ☐ ; Pi-away ☐ ; 1 h lost ___ / late ___ ; heap start ___ end ___ |
+| 13 Relay | | ☐ ☐ | PTT first word ☐ ; 16 s and 20 s clips: no gaps, no clipping, about 24-25 dB speech over noise ; 2 min lost ___ ; remote-away ☐ ; Pi-away ☐ ; 1 h lost ___ / late ___ ; heap start ___ end ___ |
 | 14 Remote battery | | ☐ ☐ | Cell thickness ___ mm ; charge resistor ___ kΩ ; charge current ___ A ; 3V3 at 4.1 V ___ / at 3.7 V ___ ; 1 h: cell ___ → ___ V |
 | 15 Hub | | ☐ ☐ | test_hub ☐ ; EN extraction ☐ ; AR ☐ ; mixed ☐ |
-| 16 STT | | ☐ ☐ | Whisper ___ : EN ___ % / AR ___ % / mixed ___ % ; Apple: EN ___ / AR ___ / mixed ___ |
+| 16 STT | | ☐ ☐ | First look (Whisper small, 2 clips, not scored): English good, Arabic partly right, mixed poor; auto language detection took an English sentence for Arabic ; Whisper ___ : EN ___ % / AR ___ % / mixed ___ % ; Apple: EN ___ / AR ___ / mixed ___ |
 | 17 Claude ↔ screen | | ☐ ☐ | --text ☐ ; hub → screen ☐ ; Claude pin ☐ ; Claude reads list ☐ |
