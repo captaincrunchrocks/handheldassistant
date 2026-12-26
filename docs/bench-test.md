@@ -594,7 +594,7 @@ then `>> saved: …`. Play the WAV. ✅ The first word is not cut off.
 
 ### 13b. Meeting, 2 minutes
 
-Tap the button. The screen shows **REC 00:00**, updated every minute. Talk for
+Tap the button. The screen shows **REC 00:00**, updated about every 10 s. Talk for
 2 minutes from 1–2 m away, then tap again. ✅ The WAV plays cleanly, and
 `lost` is 0.
 

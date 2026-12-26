@@ -56,6 +56,7 @@ static BLEUUID R_CTRL("7a1e0104-4d2b-4c1e-9b8a-6a5f00c0ffee");
 const int PKT = 166;
 const uint32_t SLOTS = 24000;          // 8 min of 20 ms packets
 const int SEND_GAP_MS = 4;
+const uint32_t REC_DRAW_MS = 10000;    // meeting timer: each redraw is a visible e-ink refresh
 
 uint8_t *ring = nullptr;
 std::atomic<uint32_t> head{0}, tail{0};
@@ -243,6 +244,18 @@ void drawStatus() {
   } while (display.nextPage());
 }
 
+void drawTimer() {                                    // just the "REC mm:ss" text, not the whole strip
+  display.setPartialWindow(0, 438, 240, 40);
+  display.firstPage();
+  do {
+    display.fillScreen(GxEPD_WHITE);
+    display.setFont(&FreeSansBold18pt7b);
+    display.setCursor(12, 468);
+    uint32_t s = (millis() - uiSince) / 1000;
+    display.printf("REC  %02u:%02u", s / 60, s % 60);
+  } while (display.nextPage());
+}
+
 void setup() {
   Serial.begin(115200);
   uint32_t t0 = millis();
@@ -343,11 +356,14 @@ void loop() {
     }
   }
 
-  // 5. screen: on state change, and once a minute while recording a meeting
+  // 5. screen: the strip on a state change, the timer every REC_DRAW_MS in a meeting
   static uint32_t lastDraw = 0;
-  if (uiDirty || (ui == UI_MEETING && millis() - lastDraw > 60000)) {
+  if (uiDirty) {
     uiDirty = false; lastDraw = millis();
     drawStatus();                              // partial refresh, ~0.5-1.6 s; audio keeps buffering
+  } else if (ui == UI_MEETING && millis() - lastDraw >= REC_DRAW_MS) {
+    lastDraw = millis();
+    drawTimer();
   }
 
   // 5b. Today screen from the phone / Pi
