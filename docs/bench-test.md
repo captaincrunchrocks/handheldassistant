@@ -790,7 +790,7 @@ Copy this into a new file, `docs/bench-results.md`, and fill it in.
 | 5 Battery | | ☐ ☐ | Meter ___ V vs sketch ___ V ; charging rise ☐ |
 | 8 BLE | | ☑ ☐ | Burst 66.6 KB/s (sketch figure, upper bound) ; range OK (user report, distance not noted) |
 | 9 Power | | ☐ ☐ | Idle ___ mA ; BLE ___ mA ; sleep ___ µA |
-| 11 Remote board | | ☐ ☐ | Flash ___ MB ; PSRAM ___ KB ; regulator marking: ______ |
+| 11 Remote board | | ☑ ☐ | Flash 16 MB ; PSRAM 8192 KB, test PASS ; regulator marking: still to check |
 | 12 Remote mic | | ☐ ☐ | LED green/red ☐ ; rms quiet ___ / talking ___ ; LED pin if not 48: ___ |
 | 13 Relay | | ☐ ☐ | PTT first word ☐ ; 2 min lost ___ ; remote-away ☐ ; Pi-away ☐ ; 1 h lost ___ / late ___ ; heap start ___ end ___ |
 | 14 Remote battery | | ☐ ☐ | Cell thickness ___ mm ; charge resistor ___ kΩ ; charge current ___ A ; 3V3 at 4.1 V ___ / at 3.7 V ___ ; 1 h: cell ___ → ___ V |
