@@ -5,7 +5,7 @@ import itertools, os, subprocess, sys
 import trimesh
 here, out = os.path.dirname(os.path.abspath(__file__)), sys.argv[1]
 os.makedirs(out, exist_ok=True)
-P = {"display": ["shell", "tray", "back", "keys", "p_panel", "p_board", "p_cell", "p_ribbon", "key", "stand", "test"],
+P = {"display": ["shell", "tray", "back", "keys", "p_panel", "p_board", "p_cell", "p_ribbon", "p_heads", "key", "stand", "test", "fit"],
      "remote": ["tub", "deck", "lid", "cap", "p_board", "p_cell", "p_tp", "p_mic", "p_button", "p_slide", "test"]}
 jobs = [(d, p, subprocess.Popen(["openscad", "-o", f"{out}/{d}_{p}.stl", "-D", f'part="{p}"', f"{here}/{d}.scad"], stderr=subprocess.PIPE, text=True)) for d in P for p in P[d]]
 bad, M = 0, {}
@@ -16,7 +16,7 @@ for d, p, j in jobs:
     n = len(m.split(only_watertight=False)); ok = n == 1 and m.is_watertight and "WARNING" not in e; bad += not ok
     print(f"{'ok  ' if ok else 'BAD '} {d} {p}: {n} piece(s), {' x '.join(f'{x:.1f}' for x in m.extents)} mm, {m.volume / 1000 * 1.24:.0f} g solid" + ("" if ok else e[-300:]))
 for d in P:
-    use = [p for p in P[d] if p not in ("key", "stand", "test")]
+    use = [p for p in P[d] if p not in ("key", "stand", "test", "fit")]
     for a, b in itertools.combinations(use, 2):
         v = trimesh.boolean.intersection([M[d, a], M[d, b]], engine="manifold")
         if not v.is_empty and v.volume > 0.05:
@@ -24,8 +24,12 @@ for d in P:
 # Not a mirror image: from the back (component side, USB at the top) the EE04's controls are on the left, i.e. at low X
 b, sh = M["display", "p_board"], M["display", "shell"]; left = b.bounds.mean(0)[0] < sh.bounds.mean(0)[0]
 bad += not left; print(f"{'ok  ' if left else 'BAD '} display: board side matches Seeed's file")
+# The glass must have at least 2 mm of free space on every side
+for v in ((2, 2), (2, -2), (-2, 2), (-2, -2)):
+    m = M["display", "p_panel"].copy(); m.apply_translation([*v, 0.05]); x = trimesh.boolean.intersection([m, M["display", "shell"]], engine="manifold")
+    hit = not x.is_empty and x.volume > 0.05; bad += hit; print(f"{'BAD ' if hit else 'ok  '} display: panel free at {v} mm")
 # Can each rigid part be lowered into place past the parts already there? (x shift allowed where it goes in at an angle)
-ORDER = {"display": [("p_panel", ["shell"], 0), ("tray", ["shell", "p_panel"], 0), ("p_board", ["shell", "tray", "keys"], 0), ("p_cell", ["shell", "tray", "p_board"], 0), ("back", ["shell", "tray", "keys", "p_board", "p_cell"], 0)],
+ORDER = {"display": [("p_panel", ["shell"], 0), ("p_panel", ["shell"], 2), ("p_panel", ["shell"], -2), ("tray", ["shell", "p_panel"], 0), ("p_board", ["shell", "tray", "keys"], 0), ("p_cell", ["shell", "tray", "p_board"], 0), ("back", ["shell", "tray", "keys", "p_board", "p_cell"], 0)],
          "remote": [("p_slide", ["tub"], None), ("p_cell", ["tub"], 1.4), ("deck", ["tub", "p_cell", "p_tp", "p_slide"], 0), ("p_board", ["tub", "deck"], 1.4)]}
 for d in ORDER:
     for p, there, dx in ORDER[d]:

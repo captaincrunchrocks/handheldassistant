@@ -51,7 +51,7 @@ Dec 2026). They are not current quotes.
 |---|---|---|---|
 | 11 | LiPo for the display, 3.7 V 4000 mAh, marked 854985 (owned) | 1 | Bare wires: needs a JST-PH 2.0 plug. **Check polarity with a meter**, and measure the charge current (bench Stage 5) |
 | 12 | Black PLA | ~150 g | Both cases + the stand (enclosure/README.md) |
-| 13 | M2 self-tapping screws: 5 × 6 mm, 2 × 16 mm, 4 × 5 mm | 11 | |
+| 13 | M2 self-tapping screws: 10 × 6 mm (display), 2 × 16 mm, 4 × 5 mm (remote) | 16 | |
 | 14 | 1 mm clear polycarbonate, 125.8 × 99.9 mm | 1 | Optional window over the panel, whose glass is bare without it. Set `win = 1` in display.scad **before printing**; the case gets 1 mm thicker |
 | 15 | Foam tape 0.5 mm and 1 mm, Ø8 mm rubber feet ×8, Kapton tape | — | |
 | 16 | Small perfboard (27 × 28 mm) | 1 | Holds the button in the remote's lid |

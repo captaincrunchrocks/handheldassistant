@@ -1,4 +1,4 @@
-"""Arrange the print files on a 240 x 150 mm bed (long side left to right), with a one-layer brim built in.
+"""Arrange the print files on a 240 x 150 mm bed (long side left to right), flat on the bed: no raft, no brim (set BRIM = 5 to build one in).
 Needs: pip install trimesh manifold3d shapely networkx scipy matplotlib
 Run in enclosure/:  python3 plates.py"""
 import os, trimesh, numpy as np
@@ -7,12 +7,14 @@ from shapely.ops import unary_union
 import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
 
 BED = (150, 240);   # laid out upright, turned 90 degrees on export
-BRIM = 5; THICK = 0.25; GAP = 12
+BRIM = 0; THICK = 0.25; GAP = 2 * BRIM + 6
 PLATES = {   # rows along the long side
     'plate_1_remote':        [['remote_tub'], ['remote_lid'], ['remote_deck']],
     'plate_2_shell_tray':    [['display_shell'], ['display_tray']],
     'plate_3_back_stand':    [['display_back'], ['display_stand']],
-    'plate_4_buttons':       [['remote_cap'], ['display_key_print_3'] * 3],
+    'plate_4_display_keys':  [['display_key_print_3'] * 4],            # one spare
+    'plate_5_remote_cap':    [['remote_cap']],
+    'plate_0_screen_fit':    [['display_fit'], ['display_test']],      # quick test before plates 2 and 3
 }
 
 def outline(m, z=0.1):
@@ -22,6 +24,7 @@ def outline(m, z=0.1):
 def brimmed(name):
     m = trimesh.load(f'stl/{name}.stl'); lo, hi = m.bounds
     m.apply_translation(-np.r_[(lo + hi)[:2] / 2, lo[2]])
+    if not BRIM: assert m.is_watertight and m.body_count == 1, name; return m.copy(), m
     o = outline(m); ring = o.buffer(BRIM).difference(o.buffer(-0.3))
     ring = max(ring.geoms, key=lambda g: g.area) if ring.geom_type == 'MultiPolygon' else ring
     b = trimesh.creation.extrude_polygon(ring, THICK)
@@ -31,7 +34,7 @@ def brimmed(name):
     return u, m
 
 os.makedirs('stl/plates', exist_ok=True)
-fig, axes = plt.subplots(2, 2, figsize=(12, 8.4))
+fig, axes = plt.subplots(3, 2, figsize=(12, 12.6))
 for ax, (plate, rows) in zip(axes.flat, PLATES.items()):
     done, y = [], 0
     for row in rows:
