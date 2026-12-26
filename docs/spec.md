@@ -200,7 +200,7 @@ SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
    **Bench Stage 14.**
 7. Mic pickup through the remote's grille at 1–2 m (Stage 13b).
 8. Display battery size and current draw (Stages 5 and 9, when the LiPo is bought).
-9. Display driver chip: PANEL 5 or 6 (Stage 4 result still to be logged).
+9. Display driver chip: **PANEL 5** (confirmed by the user on their panel).
 
 ## 9. Milestones
 

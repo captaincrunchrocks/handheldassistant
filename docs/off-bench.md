@@ -12,8 +12,8 @@ cell to the display board: it charges at about 2 A.**
 ## A. Install over USB (once)
 
 Download from the [newest release](https://github.com/captaincrunchrocks/handheldassistant/releases/latest):
-`remote-usb-first-time.bin`, and `display-p5-usb-first-time.bin` or `display-p6-…` to match
-`#define PANEL` in the sketch that worked on your screen (5 is the default).
+`remote-usb-first-time.bin` and `display-p5-usb-first-time.bin` (this screen is PANEL 5; don't use
+the `display-p6` file).
 
 For each board, the display first:
 
