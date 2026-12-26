@@ -117,6 +117,9 @@ app.clips.start(); uvicorn.run(app.build_app(), host="127.0.0.1", port=${port}, 
     old = false; await p.evaluate(() => dispatchEvent(new Event('online')));
     await wait(async () => (await api('sync?since=0')).notes.some(n => n.text === 'Early note'), 'it goes to the hub once that is updated');
     await p.click('nav [data-v=notes]'); await wait(async () => await p.locator('#notelist li').count() === 3 && await p.locator('#notelist p', { hasText: 'The gate code changed' }).count() === 1 && await p.isHidden('#noteold'), 'all notes are there, once');
+    await api('tasks', 'POST', { title: 'Meant as a note', notes: 'with a detail' }); await p.evaluate(() => dispatchEvent(new Event('online'))); await p.click('nav [data-v=today]'); await wait(() => has('Meant as a note'), 'a task to turn into a note');
+    ok(await p.isHidden('#tonote'), 'no Move to notes before a task is chosen'); await p.click('#tasks button:has-text("Meant as a note")'); await shot('tonote'); await p.click('#tonote');
+    await wait(async () => { const s = await api('sync?since=0'); return s.notes.some(n => !n.deleted && n.text === 'Meant as a note\nwith a detail') && !s.tasks.some(t => !t.deleted && t.title === 'Meant as a note'); }, 'it becomes a note and leaves the tasks');
     ok(!errs.length, 'no page errors ' + errs.join(' | '));
   } finally { await b.close(); srv.close(); py.kill(); }
 })().catch(e => { console.error(e); process.exit(1); });

@@ -405,6 +405,7 @@ function renderLists() {
     if (await change('tasks', t.id, 'PATCH', { done: true })) toast('Done: ' + t.title, 'Undo', () => change('tasks', t.id, 'PATCH', { done: false })); } }, el('span', { className: 'box' })),
     [when(t.due), { claude: 'from Claude', meeting: 'from a meeting', voice: 'by voice' }[t.source]].filter(Boolean).join(' · '))) : [empty('No open tasks')]);
   if (document.activeElement !== $('pin')) $('pin').value = pinNow;
+  $('tonote').hidden = editing?.k !== 'tasks';
   $('addtask').textContent = editing?.k === 'tasks' ? 'Save task' : 'Add task'; $('addevent').textContent = editing?.k === 'events' ? 'Save event' : 'Add event';
 }
 // Notes have their own page: written down as they are, no Claude. A spoken one shares its id with its recording.
@@ -470,6 +471,16 @@ async function submit(k) {
     if (editing && !e) await change(editing.k, editing.id, 'DELETE');      // turned a task into an event, or back
     editing = null; for (const i of ['title', 'day', 'clock', 'until']) $(i).value = ''; render();
   }
+}
+// For something said that became a task but was meant as a note. The note is made before the task goes.
+async function toNote() {
+  const x = editing?.k === 'tasks' && data().tasks.find(t => t.id === editing.id), title = $('title').value.trim();
+  if (!x || !title) return;
+  const id = x.id;
+  await change('notes', null, 'POST', { text: [title, x.notes].filter(Boolean).join('\n'), at: x.created_at || new Date().toISOString(), source: x.source || 'app' });
+  await change('tasks', id, 'DELETE');
+  editing = null; for (const i of ['title', 'day', 'clock', 'until']) $(i).value = ''; render();
+  toast('Moved to notes');
 }
 function renderEink() {
   for (const b of $('pages').children) { b.className = +b.dataset.p === page ? 'main' : ''; b.setAttribute('aria-pressed', +b.dataset.p === page); }
@@ -613,6 +624,7 @@ $('recnote').onclick = () => {
 };
 $('cancelnote').onclick = () => { noteEdit = null; $('note').value = ''; render(); };
 $('addtask').onclick = e => { e.preventDefault(); submit('tasks'); };
+$('tonote').onclick = toNote;
 $('addevent').onclick = () => submit('events');
 function setPin(t) {
   if (hubOn()) {
