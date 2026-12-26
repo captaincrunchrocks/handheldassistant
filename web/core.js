@@ -101,16 +101,14 @@ export function screenText(tasks, events, pin, now = new Date(), notes = []) {
     l.push(`V ${e.start.slice(0, 16)} ${(e.end || '-').slice(0, 16)} ${one(e.title)}`);
   l.push('M ' + open.length);
   for (const t of open.slice(0, 36)) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}${t.due ? '\t' + dueLabel(t.due, now) : ''}`);
-  for (const x of notes) l.push(`S ${one(x.when)}\t${one(x.text, x.meeting ? 600 : 300)}`);
+  for (const x of notes) l.push(`S ${one(x.when)}\t${one(x.text, 500)}`);
   return l.join('\n');
 }
-// The latest notes: what was said in voice notes (text once the hub has done them) and meeting summaries.
-export function latestNotes(clips, meetings, count = 12) {
-  const all = [...clips.filter(c => c.kind === 'ptt' && c.text?.trim()).map(c => ({ at: +new Date(c.start), text: c.text })),
-    ...meetings.filter(m => m.title || m.summary).map(m => ({ at: +new Date(m.started_at || m.created_at) || 0, meeting: true, text: [m.title, m.summary].filter(Boolean).join('. ') }))];
-  return all.sort((a, b) => b.at - a.at).slice(0, count).map(({ at, ...x }) => { const d = new Date(at);
-    return { ...x, when: (x.meeting ? 'Meeting, ' : '') + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' ' + minuteISO(d).slice(11) }; });
-}
+// The latest notes for the display, newest first.
+export const latestNotes = (notes, count = 12) => [...notes].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, count).map(({ at, text }) => {
+  const d = new Date(at);
+  return { text, when: d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' ' + minuteISO(d).slice(11) };
+});
 export function screenChunks(text, size = 176) {
   const b = new TextEncoder().encode(text), out = [];
   for (let o = 0; o === 0 || o < b.length; o += size) {

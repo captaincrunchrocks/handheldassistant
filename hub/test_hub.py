@@ -163,6 +163,33 @@ async def recordings(c):
     await c.request("DELETE", "/api/clips/l2", headers=H)
     check(not os.path.exists(os.path.join(app.clips.folder, "l2")) and app.clips.step() is False, "a deleted recording is dropped")
 
+    def no_claude(*a, **k): raise AssertionError("a note went to Claude")
+    app.ex.extract, app.ex.ready = no_claude, lambda: False              # not even a key is needed
+    said_note = lambda t, i: app._ingest(t, "ptt", "2026-12-20T21:30:00.000Z", "", i)
+    for i, (t, want) in enumerate({"Note: the blue box has the spare keys": "the blue box has the spare keys",
+                                   "ملاحظة، المفاتيح في الدرج": "المفاتيح في الدرج", "نوت الباسورد مع كريم": "الباسورد مع كريم",
+                                   "Take a note. $5 per box": "$5 per box", "note to self, call back": "call back"}.items()):
+        r = said_note(t, f"n{i}")
+        check(r["note"] and app.store.get("notes", f"n{i}")["text"] == want, f"note kept as said: {want}")
+    said_note("Note: said twice", "n0")
+    check(app.store.get("notes", "n0")["text"] == "the blue box has the spare keys", "a repeated note is not saved again")
+    check(not said_note("Note.", "n9")["note"] and app.store.get("notes", "n9") is None, "an empty note is not saved")
+    check(not any(app.NOTE.match(t) for t in ("Notebook for Sara", "Notify Karim", "Buy a note pad", "نوتيلا للبيت", "Call Karim")),
+          "other words are not notes")
+    app.ex.ready = lambda: True
+    await c.put("/api/clips/l3/0", headers=H, content=parts[0])
+    await c.post("/api/clips/l3", headers=H, json={"parts": 1, "kind": "ptt", "started_at": "2026-12-20T21:30:00.000Z"})
+    app.stt.transcribe_piece = lambda wav: "Note, spare keys"
+    app.clips.step()
+    r = (await c.get("/api/clips/l3", headers=H)).json()
+    check((r["state"], r["kind"], r["reply"]) == ("done", "note", "Note saved"), "a spoken note says it is a note")
+    sync = (await c.get("/api/sync?since=0", headers=H)).json()["notes"]
+    check(any(n["id"] == "l3" and n["text"] == "spare keys" and n["at"].startswith("2026-12-20") for n in sync), "the phone gets it")
+    await c.post("/api/notes", headers=H, json={"id": "t1", "text": "zebra"})
+    await c.patch("/api/notes/t1", headers=H, json={"text": "zebra two"})
+    check(app.store.get("notes", "t1")["text"] == "zebra two", "typed notes can be added and changed")
+    check("zebra" not in json.dumps(app.search("zebra")) and "zebra" not in json.dumps(app.get_screen()), "Claude's tools don't show notes")
+
     long = f"{tmp}/long.wav"                                              # 25 min of noise, quiet at 9:45
     noise = os.urandom(32000 * 5)
     with wave.open(long, "wb") as w:

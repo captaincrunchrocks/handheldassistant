@@ -1,4 +1,4 @@
-"""SQLite store: the single source of truth for tasks, events, meetings and screen pins.
+"""SQLite store: the single source of truth for tasks, events, meetings, notes and screen pins.
 
 Every write bumps a global revision number (rev). Clients (the iPhone app, the
 display via the app) ask for "everything changed since rev N" and get deletions as
@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS meetings (
   id TEXT PRIMARY KEY, title TEXT DEFAULT '', started_at TEXT DEFAULT '', ended_at TEXT DEFAULT '',
   transcript TEXT DEFAULT '', summary TEXT DEFAULT '', decisions TEXT DEFAULT '[]',
   action_task_ids TEXT DEFAULT '[]', action_items TEXT DEFAULT '[]', created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY, text TEXT NOT NULL, at TEXT DEFAULT '', source TEXT DEFAULT '',
+  created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pins (
   id TEXT PRIMARY KEY, text TEXT NOT NULL, source TEXT DEFAULT '', expires_at TEXT DEFAULT '',
   created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
@@ -38,6 +41,7 @@ CREATE INDEX IF NOT EXISTS tasks_rev ON tasks(rev);
 CREATE INDEX IF NOT EXISTS events_rev ON events(rev);
 CREATE INDEX IF NOT EXISTS events_start ON events(start);
 CREATE INDEX IF NOT EXISTS meetings_rev ON meetings(rev);
+CREATE INDEX IF NOT EXISTS notes_rev ON notes(rev);
 CREATE INDEX IF NOT EXISTS pins_rev ON pins(rev);
 """
 
@@ -46,6 +50,7 @@ TABLES = {
     "events": ["title", "start", "end", "location", "notes", "source"],
     "meetings": ["title", "started_at", "ended_at", "transcript", "summary", "decisions", "action_task_ids",
                  "action_items"],
+    "notes": ["text", "at", "source"],          # the user's own: never sent to Claude, no connector tool
     "pins": ["text", "source", "expires_at"],
 }
 

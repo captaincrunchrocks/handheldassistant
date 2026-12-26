@@ -24,7 +24,7 @@ button,.btn{font:inherit;font-weight:600;border:0;border-radius:11px;min-height:
 button:disabled{opacity:.45}.main{background:var(--fill);color:#fff}.stop{background:var(--redfill);color:#fff}.wide{width:100%}
 .plain{background:none;padding:0 6px;min-width:44px}.warn{color:var(--red)}
 :focus-visible{outline:3px solid #4d8fdd;outline-offset:2px}
-input{font:inherit;font-size:16px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:8px 11px;-webkit-appearance:none;appearance:none}
+input,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:8px 11px;-webkit-appearance:none;appearance:none}
 label{display:block;font-size:14px;color:var(--dim)}label input{margin-top:3px}
 .row{display:flex;gap:9px;align-items:end;flex-wrap:wrap;margin-top:10px}.row>*{flex:1 1 90px}
 .box{width:26px;height:26px;border:2px solid var(--dim);border-radius:7px}
@@ -66,10 +66,19 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
  <form class="card" id="pinform"><label for="pin">Short note at the top of the screen</label><input id="pin" maxlength="52" autocomplete="off" dir="auto"><div class="row"><button>Pin note</button><button type="button" id="unpin">Clear</button></div></form>
 </section>
 
+<section id="notes" hidden>
+ <div class="head"><h1>Notes</h1><button class="pill link"></button></div>
+ <form class="card" id="noteform"><label for="note">New note</label><textarea id="note" rows="3" dir="auto" style="margin-top:3px;resize:vertical"></textarea>
+  <div class="row"><button class="main" id="savenote"></button><button type="button" id="cancelnote" hidden>Cancel</button></div></form>
+ <p class="dim" style="margin:10px 2px 16px">Or hold the remote's button and start with "note" or "ملاحظة". Notes are only written down: they don't become tasks and Claude can't see them.</p>
+ <p class="dim warn" id="noteold" hidden style="margin:0 2px 16px">The hub on the Pi needs its update for spoken notes. Typed notes are kept on this phone until then.</p>
+ <ul id="notelist"></ul>
+</section>
+
 <section id="recordings" hidden>
  <div class="head"><h1>Recordings</h1><button class="pill link"></button></div>
  <button class="main wide" id="meet"></button>
- <p class="dim" style="margin:10px 2px 16px">Or use the remote: hold its button to talk, tap it for a meeting. Keep this page open with the screen on. If you leave it, the display keeps about 8 minutes and sends them when you come back.</p>
+ <p class="dim" style="margin:10px 2px 16px">Or use the remote: hold its button to talk, tap it for a meeting. What you say becomes tasks and events; start with "note" to make a note instead. Keep this page open with the screen on. If you leave it, the display keeps about 8 minutes and sends them when you come back.</p>
  <ul id="clips"></ul>
  <div id="meetings"></div>
 </section>
@@ -78,7 +87,7 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
  <div class="head"><h1>Device</h1><button class="pill link"></button></div>
  <div class="dev"><canvas class="eink" id="eink" width="1296" height="960" role="img" aria-label="Preview of the e-ink display"></canvas></div>
  <div class="row" id="pages" style="margin:10px 0" role="group" aria-label="Page on the display"><button data-p="0">Calendar</button><button data-p="1">Tasks</button><button data-p="2">Notes</button></div>
- <p class="dim" style="margin:8px 2px">On the display, KEY2 goes from calendar to tasks to notes, and KEY1 shows the next page of the same thing. Notes are your latest voice notes and meeting summaries. Events before 9 am, after 9 pm or all day go above or below the hours.</p>
+ <p class="dim" style="margin:8px 2px">On the display, KEY2 goes from calendar to tasks to notes, and KEY1 shows the next page of the same thing. Events before 9 am, after 9 pm or all day go above or below the hours.</p>
  <div class="card"><button class="main wide" id="connect"></button>
   <div class="kv" style="margin-top:6px"><span>Display</span><span id="s-display"></span></div><div class="kv"><span>Remote</span><span id="s-remote"></span></div></div>
  <h2>Software updates</h2><div class="card" id="fw"></div>
@@ -89,7 +98,7 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
  <details class="card" style="margin-top:24px"><summary>Log</summary><button id="copylog">Copy log</button><pre id="log"></pre></details>
 </section>
 </main>
-<nav><button data-v="today">Today</button><button data-v="recordings">Recordings</button><button data-v="device">Device</button></nav>
+<nav><button data-v="today">Today</button><button data-v="notes">Notes</button><button data-v="recordings">Recordings</button><button data-v="device">Device</button></nav>
 <div id="toast" role="status" hidden><span></span><button></button></div>
 <script type="module" src="app.js"></script>
 </body>

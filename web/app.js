@@ -10,11 +10,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // ---------- data on this phone ----------
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('ha.' + k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem('ha.' + k, JSON.stringify(v)); } catch (e) { log('Could not save: ' + e.message); } };
-let local = load('local', { tasks: [], events: [], pin: '' });
+let local = { tasks: [], events: [], notes: [], pin: '', ...load('local') };
 let hub = load('hub', { url: '', token: '' });
-const none = () => ({ rev: 0, at: 0, tasks: [], events: [], meetings: [], screen: null });
+const none = () => ({ rev: 0, at: 0, tasks: [], events: [], meetings: [], notes: [], notesOk: false, screen: null });      // notesOk: this hub can store notes
 // With a hub, the phone keeps a copy of its lists and a queue of changes it hasn't been told about yet.
-let remoteData = load('copy', null) || none(), queue = load('queue', []), hubState = '', hubOk = false;
+let remoteData = { ...none(), ...load('copy') }, queue = load('queue', []), hubState = '', hubOk = false;
 const hubOn = () => !!(hub.url && hub.token);
 const data = () => hubOn() ? remoteData : local;
 const lines = [];
@@ -84,7 +84,7 @@ async function doSendClips() {
       }
       c.prog = '';
       if (s.state === 'done') done = true; else waiting = true;
-      Object.assign(c, { hub: s.state, text: s.transcript || '', reply: s.reply || '', error: s.error || '', retry: s.retry });
+      Object.assign(c, { kind: s.kind === 'note' ? 'note' : c.kind, hub: s.state, text: s.transcript || '', reply: s.reply || '', error: s.error || '', retry: s.retry });
       if (was !== JSON.stringify([c.hub, c.text, c.reply, c.error])) await keep({});
     } catch (e) {
       c.prog = ''; log('Recording: ' + e.message);
@@ -115,7 +115,9 @@ async function api(path, o = {}) {
 const send = (path, method, body) => api(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 let refreshing = null;
 // A change made while a refresh was running goes out right after it.
-const refresh = () => refreshing ||= doRefresh().finally(() => { refreshing = null; if (hubOk && queue.length) refresh(); });
+const refresh = () => refreshing ||= doRefresh().finally(() => { refreshing = null; if (hubOk && next() >= 0) refresh(); });
+// Notes wait on the phone while the hub is from before it could store them.
+const next = () => queue.findIndex(q => q.k !== 'notes' || remoteData.notesOk);
 const saveHub = () => { save('copy', remoteData); save('queue', queue); };
 // What a queued change does to this phone's copy.
 function apply({ k, id, method, body }) {
@@ -129,20 +131,21 @@ function apply({ k, id, method, body }) {
 function enqueue(k, id, method, body) { const op = { k, id, method, body }; queue.push(op); apply(op); saveHub(); }
 // In order, each until the hub has answered. Repeating one is harmless: new items carry their own id.
 async function sendQueue() {
-  while (queue.length) {
-    const { k, id, method, body } = queue[0];
+  for (let i; (i = next()) >= 0;) {
+    const op = queue[i], { k, id, method, body } = op;
     try { await send(`api/${k}${method === 'POST' ? '' : '/' + id}`, method, method === 'POST' ? { ...body, id } : body); }
     catch (e) {
+      if (k === 'notes' && method === 'POST' && e.status === 404) { remoteData.notesOk = false; continue; }
       if (!(e.status >= 400 && e.status < 500) || [401, 403, 408, 429].includes(e.status)) throw e;
       if (method !== 'DELETE') { log(`Not accepted by the hub (${e.status}): ${method} ${k}`); toast('One change was refused: the item may be gone'); }
       remoteData.rev = 0;                                               // fetch everything again
     }
-    queue.shift(); saveHub();
+    queue.splice(queue.indexOf(op), 1); saveHub();
   }
 }
 async function doRefresh() {
   if (hubOn()) try {
-    for (const k of ['tasks', 'events']) while (local[k].length) {      // made before the hub was set up
+    for (const k of ['tasks', 'events', 'notes']) while (local[k].length) {      // made before the hub was set up
       const { id, done, ...row } = local[k].shift();
       if (!done) enqueue(k, id, 'POST', row);
       save('local', local);
@@ -150,11 +153,12 @@ async function doRefresh() {
     await sendQueue();
     const url = hub.url;
     let s = await api('api/sync?since=' + remoteData.rev);
-    if (s.rev < remoteData.rev) { remoteData.rev = 0; s = await api('api/sync?since=0'); }      // another or restored database
+    if (s.rev < remoteData.rev || s.notes && !remoteData.notesOk && remoteData.rev) { remoteData.rev = 0; s = await api('api/sync?since=0'); }      // another or restored database
     if (!remoteData.rev) remoteData = { ...none(), screen: remoteData.screen };
-    for (const k of ['tasks', 'events', 'meetings']) {
+    remoteData.notesOk = !!s.notes;
+    for (const k of ['tasks', 'events', 'meetings', 'notes']) {
       const m = new Map(remoteData[k].map(x => [x.id, x]));
-      for (const x of s[k]) x.deleted ? m.delete(x.id) : m.set(x.id, x);
+      for (const x of s[k] || []) x.deleted ? m.delete(x.id) : m.set(x.id, x);
       remoteData[k] = [...m.values()];
     }
     remoteData.rev = s.rev;
@@ -179,7 +183,7 @@ async function change(k, id, method, body) {           // task / event edits, he
   return true;
 }
 const pinText = () => hubOn() ? remoteData.screen?.pin?.text || '' : local.pin;
-const doc = () => screenText(data().tasks, data().events, pinText(), undefined, latestNotes(clips, hubOn() ? remoteData.meetings : []));
+const doc = () => screenText(data().tasks, data().events, pinText(), undefined, latestNotes(data().notes));
 
 // ---------- Bluetooth ----------
 let device = null, ch = {}, state = 'off', wanted = false, fw = {}, remoteSeen = 0, page = 0, shown = null, sender = null;
@@ -342,7 +346,7 @@ const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.
 const empty = t => el('li', {}, el('span', { className: 'dim', textContent: t }));
 
 function render() {
-  for (const v of ['today', 'recordings', 'device']) $(v).hidden = v !== view;
+  for (const v of ['today', 'notes', 'recordings', 'device']) $(v).hidden = v !== view;
   document.querySelectorAll('nav button').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const on = state === 'on', label = on ? (shown !== null ? 'Display synced' : 'Connected') : state === 'busy' ? 'Connecting…' : 'Connect display';
@@ -356,7 +360,7 @@ function render() {
   $('rec').hidden = !r;
   if (r) { $('reckind').textContent = r.kind === 'ptt' ? 'Listening' : 'Recording a meeting'; $('recstop').hidden = r.kind === 'ptt'; $('rectime').textContent = mmss((Date.now() - r.start) / 1000); }
   $('meet').textContent = r?.kind === 'meeting' ? 'Stop meeting' : 'Start meeting'; $('meet').className = 'wide ' + (r?.kind === 'meeting' ? 'stop' : 'main'); $('meet').disabled = !on;
-  renderLists(); renderEink(); renderFw();
+  renderLists(); renderNotes(); renderEink(); renderFw();
   $('hubstate').textContent = hubOn() ? hubState || 'Connecting…' : 'Off';
   const n = queue.length, off = hubOn() && !hubOk && hubState;
   $('offline').hidden = !off;
@@ -377,6 +381,38 @@ function renderLists() {
     [when(t.due), { claude: 'from Claude', meeting: 'from a meeting', voice: 'by voice' }[t.source]].filter(Boolean).join(' · '))) : [empty('No open tasks')]);
   if (document.activeElement !== $('pin')) $('pin').value = pinNow;
   $('addtask').textContent = editing?.k === 'tasks' ? 'Save task' : 'Add task'; $('addevent').textContent = editing?.k === 'events' ? 'Save event' : 'Add event';
+}
+// Notes have their own page: written down as they are, no Claude. A spoken one shares its id with its recording.
+const clipOf = n => clips.find(c => c.hid === n.id);
+let noteEdit = null;
+function renderNotes() {
+  const l = [...data().notes].sort((a, b) => new Date(b.at) - new Date(a.at)), old = hubOn() && hubOk && !remoteData.notesOk;
+  $('noteold').hidden = !old;
+  const key = JSON.stringify([l, playing, clips.map(c => c.hid), noteEdit]);
+  if (key === renderNotes.key) return;
+  renderNotes.key = key;
+  $('savenote').textContent = noteEdit ? 'Save changes' : 'Save note'; $('cancelnote').hidden = !noteEdit;
+  $('notelist').replaceChildren(...l.length ? l.map(n => { const c = clipOf(n); return el('li', { style: 'flex-wrap:wrap;padding-block:10px;gap:2px 6px' },
+    el('small', { style: 'flex:1', textContent: when(minuteISO(new Date(n.at))) }),
+    c ? el('button', { className: 'plain', textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }) : null,
+    el('button', { className: 'plain', textContent: 'Edit', onclick: () => { noteEdit = n.id; $('note').value = n.text; $('note').focus(); render(); } }),
+    el('button', { className: 'plain', textContent: 'Delete', onclick: () => removeNote(n) }),
+    el('p', { dir: 'auto', style: 'flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere', textContent: n.text }),
+    c && playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null); }) : [empty('No notes yet')]);
+}
+async function removeNote(n) {                         // with its recording; Undo brings back the text
+  const c = clipOf(n);
+  if (noteEdit === n.id) { noteEdit = null; $('note').value = ''; }
+  await change('notes', n.id, 'DELETE');
+  if (c && playing === c.id) playing = null;
+  if (c) await eraseClip(c);
+  toast('Note deleted', 'Undo', () => change('notes', null, 'POST', { text: n.text, at: n.at, source: n.source }));
+}
+async function saveNote() {
+  const text = $('note').value.trim();
+  if (!text) return $('note').focus();
+  if (noteEdit) await change('notes', noteEdit, 'PATCH', { text }); else await change('notes', null, 'POST', { text, at: new Date().toISOString(), source: 'app' });
+  noteEdit = null; $('note').value = ''; render();
 }
 function edit(k, x) {
   const s = (k === 'tasks' ? x.due : x.start) || '';
@@ -426,9 +462,10 @@ function renderFw() {
 }
 let playing = null, playURL = '';
 function renderClips() {
-  const l = [...clips].sort((a, b) => b.start - a.start);
+  renderNotes();
+  const own = new Set(data().notes.map(n => n.id)), l = clips.filter(c => !own.has(c.hid)).sort((a, b) => b.start - a.start);
   $('clips').replaceChildren(...l.length ? l.map(c => el('li', { style: 'flex-wrap:wrap;padding-block:10px' },
-    el('span', { className: 't' }, c.kind === 'ptt' ? 'Voice note' : 'Meeting', el('small', { textContent: `${when(minuteISO(new Date(c.start)))} · ${mmss(c.packets * 0.02)}` })),
+    el('span', { className: 't' }, { ptt: 'Voice command', note: 'Note' }[c.kind] || 'Meeting', el('small', { textContent: `${when(minuteISO(new Date(c.start)))} · ${mmss(c.packets * 0.02)}` })),
     el('button', { textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }), el('button', { textContent: 'Share', onclick: () => share(c) }),
     el('button', { className: 'plain', textContent: open === c.id ? 'Really delete?' : 'Delete', onclick: () => delClip(c) }),
     playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null,
@@ -451,7 +488,7 @@ async function play(c) {
 }
 // iOS shares only straight from a tap, so the file is made first and offered again if that took too long.
 async function share(c) {
-  const name = `${c.kind === 'ptt' ? 'note' : 'meeting'}_${minuteISO(new Date(c.start)).replace(/[-:]/g, '').replace('T', '_')}.wav`;
+  const name = `${{ ptt: 'voice', note: 'note' }[c.kind] || 'meeting'}_${minuteISO(new Date(c.start)).replace(/[-:]/g, '').replace('T', '_')}.wav`;
   const f = new File([(await clipWav(c.id)).blob], name, { type: 'audio/wav' });
   const go = async () => { try { await navigator.share({ files: [f] }); return true; } catch (e) { return e.name === 'AbortError'; } };
   if (navigator.canShare?.({ files: [f] })) { if (!await go()) toast('Ready to share', 'Share', go); return; }
@@ -461,8 +498,11 @@ async function delClip(c) {
   if (open !== c.id) { open = c.id; renderClips(); setTimeout(() => { if (open === c.id) { open = null; renderClips(); } }, 4000); return; }
   open = null; if (playing === c.id) playing = null;
   if (hubOn() && c.auto && c.hub !== 'done') { enqueue('clips', c.hid, 'DELETE'); refresh(); }
+  await eraseClip(c);
+}
+async function eraseClip(c) {
   await db('chunks', 'readwrite', s => s.delete(range(c.id))); await db('clips', 'readwrite', s => s.delete(c.id));
-  clips = clips.filter(x => x.id !== c.id); renderClips(); push();
+  clips = clips.filter(x => x.id !== c.id); renderClips();
 }
 let toastT = 0;
 function toast(s, act, f) {
@@ -479,6 +519,8 @@ for (const b of $('pages').children) b.onclick = () => { const p = +b.dataset.p;
 $('recstop').onclick = () => command('stop');
 $('meet').onclick = () => command(rec.recording?.kind === 'meeting' ? 'stop' : 'start');
 $('add').onsubmit = e => { e.preventDefault(); submit(editing?.k || 'tasks'); };
+$('noteform').onsubmit = e => { e.preventDefault(); saveNote(); };
+$('cancelnote').onclick = () => { noteEdit = null; $('note').value = ''; render(); };
 $('addtask').onclick = e => { e.preventDefault(); submit('tasks'); };
 $('addevent').onclick = () => submit('events');
 function setPin(t) {
@@ -506,7 +548,7 @@ $('copylog').onclick = () => copy(lines.join('\n'));
 $('nobt').hidden = !!navigator.bluetooth;
 navigator.storage?.persist?.().catch(() => {});
 render(); check();
-dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); push(); sendClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
+dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); sendClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
 refresh();
 setInterval(() => { if (rec.recording || state === 'on') render(); }, 1000);
 setInterval(() => { if (!document.hidden) refresh(); }, 30000);

@@ -90,6 +90,10 @@ function fake() {
   await hide(false); await p.waitForFunction(() => T.audio.notifying); ok(true, 'coming back reconnects by itself');
   ok(await p.evaluate(() => T.dim) === false, 'asks Bluefy to keep the screen on');
 
+  await p.click('nav [data-v=notes]'); await p.fill('#note', 'المفاتيح في الدرج\n<b>second line</b>'); await p.click('#savenote');
+  await p.waitForFunction(() => /\nS .*\tالمفاتيح في الدرج <b>second line<\/b>/.test(T.screens.at(-1))); ok(await p.locator('#notelist b').count() === 0, 'a typed note reaches the display, never as markup');
+  await p.click('#notelist button:text("Edit")'); await p.fill('#note', 'Spare keys'); await p.click('#savenote'); ok(await p.locator('#notelist li', { hasText: 'Spare keys' }).count() === 1 && await p.locator('#notelist li').count() === 1, 'a note can be changed');
+  await p.click('#notelist button:text("Delete")'); ok(await p.locator('#notelist button').count() === 0, 'and deleted'); await p.click('#toast button'); await p.waitForSelector('#notelist >> text=Spare keys'); ok(true, 'and brought back'); await shot('notes');
   await p.click('nav [data-v=device]'); await p.waitForSelector('text=Update to 9.9.9'); await p.waitForTimeout(200);
   ok(await p.getAttribute('#pages [data-p="1"]', 'aria-pressed') === 'true', 'shows the page the display says it is on'); await shot('device-tasks');
   await p.click('#pages [data-p="0"]'); await p.waitForTimeout(100); ok(await p.evaluate(() => T.cmds.at(-1) === 'page 0'), 'phone changes the page'); await shot('device');
@@ -99,14 +103,14 @@ function fake() {
   ok(Buffer.from(await p.evaluate(() => T.ota.got)).equals(img) && await p.evaluate(() => T.ota.lost) === 2, 'update image arrives whole after two lost packets');
   await p.click('#pages [data-p="2"]'); await p.waitForTimeout(100); ok(await p.evaluate(() => T.cmds.at(-1) === 'page 2'), 'the notes page opens once the display is updated');
   ok(!await p.evaluate(() => T.overlap), 'writes never overlap');
-  for (const w of [320, 390, 760]) { await p.setViewportSize({ width: w, height: 800 }); for (const v of ['today', 'recordings', 'device']) { await p.click(`nav [data-v=${v}]`); if (await p.evaluate(() => document.querySelector('main').scrollWidth > document.querySelector('main').clientWidth)) ok(false, `sideways scroll in ${v} at ${w}`); } }
+  for (const w of [320, 390, 760]) { await p.setViewportSize({ width: w, height: 800 }); for (const v of ['today', 'notes', 'recordings', 'device']) { await p.click(`nav [data-v=${v}]`); if (await p.evaluate(() => document.querySelector('main').scrollWidth > document.querySelector('main').clientWidth)) ok(false, `sideways scroll in ${v} at ${w}`); } }
 
   const nt = await p.evaluate(async () => { const { latestNotes, screenText } = await import('./core.js'), at = new Date(2026, 11, 26, 9, 5);
-    const c = [{ kind: 'ptt', start: +at, text: ' older\n note ' }, { kind: 'ptt', start: +at + 36e5, text: 'خ'.repeat(400) }, { kind: 'ptt', start: +at, text: '' }, { kind: 'meeting', start: +at, text: 'whole transcript' }];
-    const many = latestNotes(Array.from({ length: 40 }, (_, i) => ({ kind: 'ptt', start: i, text: 'خ'.repeat(400) })), []);
-    return [screenText([], [], '', at, latestNotes(c, [{ title: 'Review', summary: 'Agreed', started_at: '2026-12-26T09:30' }])).split('\n').filter(l => l[0] === 'S'), new TextEncoder().encode(screenText([], [], '', at, many)).length]; });
-  ok(nt[0].length === 3 && nt[0][0] === 'S Sat 26 Dec 10:05\t' + 'خ'.repeat(300) + '…' && nt[0][1] === 'S Meeting, Sat 26 Dec 09:30\tReview. Agreed' && nt[0][2] === 'S Sat 26 Dec 09:05\tolder note', 'latest notes: newest first, long ones cut, meetings as their summary ' + JSON.stringify(nt[0].slice(1)));
-  ok(nt[1] < 12000, `notes leave room for the rest on the display (${nt[1]} bytes)`);
+    const n = [{ at: at.toISOString(), text: ' older\n note ' }, { at: new Date(+at + 36e5).toISOString(), text: 'خ'.repeat(600) }];
+    const many = latestNotes(Array.from({ length: 40 }, (_, i) => ({ at: new Date(i).toISOString(), text: 'خ'.repeat(600) })));
+    return [screenText([], [], '', at, latestNotes(n)).split('\n').filter(l => l[0] === 'S'), new TextEncoder().encode(screenText([], [], '', at, many)).length]; });
+  ok(nt[0].length === 2 && nt[0][0] === 'S Sat 26 Dec 10:05\t' + 'خ'.repeat(500) + '…' && nt[0][1] === 'S Sat 26 Dec 09:05\tolder note', 'latest notes: newest first, long ones cut');
+  ok(nt[1] < 13000, `notes leave room for the rest on the display (${nt[1]} bytes)`);
   const q = await ctx.newPage(); await q.goto(url); ok(await q.isVisible('#nobt'), 'without Bluetooth it points to Bluefy');
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await b.close(); srv.close();

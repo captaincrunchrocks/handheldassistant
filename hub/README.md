@@ -14,9 +14,15 @@ your tasks, events, meeting notes and screen pins (SQLite), and opens two doors:
                      └──── Today screen ◀─┘◀───── /api/screen ────┘ Claude API: transcript → tasks
 ```
 
+## Notes stay out of it
+
+A clip that starts with "note" or "ملاحظة" (also نوت, ملحوظة) is written down as it was said, in its own table. It goes
+to the speech-to-text service but not to Claude, makes no tasks, and no connector tool can read it. Notes have their
+own page on the phone and on the display, and can be typed there too.
+
 ## Two directions of sharing
 
-**Device → Claude.** A push-to-talk clip or a meeting goes from the phone to the hub
+**Device → Claude.** Any other push-to-talk clip or a meeting goes from the phone to the hub
 (`/api/clips`), is transcribed there, and one Claude API call turns it into tasks, events and (for a
 meeting) a summary and decisions (`extract.py`). They land in SQLite. In any Claude
 chat with the connector on, you can then ask "what did we decide in this morning's

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 import tempfile
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -33,7 +34,7 @@ from starlette.responses import JSONResponse
 import extract as ex
 import stt
 from clips import Clips
-from store import Store
+from store import Store, now_utc
 
 TZ = os.environ.get("HUB_TZ", "UTC")
 TOKEN = os.environ.get("HUB_TOKEN", "")
@@ -54,7 +55,8 @@ mcp = MCPServer(
         "desk display and voice remote. Times are local to the hub's time zone "
         f"({TZ}), written as ISO 8601 without an offset. Use pin_to_screen to show the "
         "user something on the display (a reminder, a summary, a heads-up); keep pins "
-        "short, they appear on a 648x480 black-and-white screen. Ask before deleting."
+        "short, they appear on a 648x480 black-and-white screen. Ask before deleting. "
+        "The user's own notes are kept apart and can't be read here."
     ),
 )
 
@@ -237,7 +239,7 @@ async def create(request: Request):
     if not authed(request):
         return deny()
     table = request.path_params["table"]
-    if table not in ("tasks", "events", "pins"):
+    if table not in ("tasks", "events", "notes", "pins"):
         return JSONResponse({"error": "unknown table"}, status_code=404)
     body = await request.json()
     body.setdefault("source", "app")
@@ -251,7 +253,7 @@ async def change(request: Request):
     table, id_ = request.path_params["table"], request.path_params["id"]
     if table == "clips":                 # this route is matched first for DELETE
         return await clip(request)
-    if table not in ("tasks", "events", "pins"):
+    if table not in ("tasks", "events", "notes", "pins"):
         return JSONResponse({"error": "unknown table"}, status_code=404)
     if request.method == "DELETE":
         return JSONResponse({"deleted": store.delete(table, id_)})
@@ -331,7 +333,20 @@ async def audio(request: Request):
                                                 q.get("ended_at", "")))
 
 
-def _ingest(text: str, kind: str, started_at: str = "", ended_at: str = "") -> dict:
+# Speech that starts with "note" (or نوت, ملاحظة, ملحوظة) is written down as it is and never goes to Claude.
+NOTE = re.compile(r"[\s.,:;،؛!\-–—\"“]*(?:(?:take|make|new|اكتب|سجل|سجّل|خد)\s+(?:a\s+)?)?"
+                  r"(?:notes?(?:\s+to\s+self)?|نوت[ةه]?|ملاحظ[ةه]|ملحوظ[ةه])(?!\w)[\s.,:;،؛!\-–—\"”\u064b-\u0652]*", re.I)
+
+
+def _ingest(text: str, kind: str, started_at: str = "", ended_at: str = "", id_: str = "") -> dict:
+    """id_: the recording's id. A note gets the same one, so the phone can find its audio."""
+    note = NOTE.match(text) if kind == "ptt" else None
+    if note:
+        body = text[note.end():].strip()
+        if body:
+            store.create("notes", {"id": id_, "text": body, "at": started_at or now_utc(), "source": "voice"})
+        return {"transcript": text, "reply": "Note saved" if body else "Didn't catch the note", "note": bool(body),
+                "tasks_added": [], "tasks_done": [], "events_added": [], "meeting": None}
     if not text.strip():
         return {"transcript": text, "reply": "Didn't catch anything", "tasks_added": [], "tasks_done": [],
                 "events_added": [], "meeting": None}

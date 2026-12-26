@@ -90,7 +90,7 @@ class Clips:
         r = self.store.read("SELECT * FROM clips WHERE id = ?", id_)
         if not r:
             return {"id": id_, "state": "new", "parts": self.parts(id_)}
-        return {**{k: r[k] for k in ("id", "state", "transcript", "reply", "error")}, "retry": r["tries"] < self.TRIES}
+        return {**{k: r[k] for k in ("id", "kind", "state", "transcript", "reply", "error")}, "retry": r["tries"] < self.TRIES}
 
     def put(self, id_: str, n: int, body: bytes) -> None:
         if not 0 <= n < self.MAX_PARTS or not body or len(body) > self.MAX_PART or len(body) % PKT:
@@ -159,9 +159,9 @@ class Clips:
                 c = self.store.read("SELECT * FROM clips WHERE id = ?", id_)
             if c["state"] != "waiting":
                 return True             # deleted on the phone meanwhile
-            r = self.ingest(c["transcript"], c["kind"], c["started_at"], c["ended_at"])
-            self.store.write("UPDATE clips SET state = 'done', reply = ?, error = '' WHERE id = ? AND state = 'waiting'",
-                             r["reply"], id_)
+            r = self.ingest(c["transcript"], c["kind"], c["started_at"], c["ended_at"], id_)
+            self.store.write("UPDATE clips SET state = 'done', kind = ?, reply = ?, error = '' WHERE id = ? AND state = 'waiting'",
+                             "note" if r.get("note") else c["kind"], r["reply"], id_)
             shutil.rmtree(self._dir(id_), ignore_errors=True)
         except Exception as e:          # keep the recording and try again later
             log.warning("recording %s: %s: %s", id_, type(e).__name__, e)

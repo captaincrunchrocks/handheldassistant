@@ -4,9 +4,9 @@ const { chromium } = require('playwright'), http = require('http'), fs = require
 const { spawn } = require('child_process');
 const root = path.join(__dirname, '../..'), shots = process.argv[2], tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub'));
 const type = { '.html': 'text/html', '.js': 'text/javascript' }, TOKEN = 'test-token';
-let heard = 0;
+let heard = 0, said = 'فكرني أكلم Karim بكرة';
 const srv = http.createServer((q, r) => {
-  if (q.url.startsWith('/v1/')) { heard++; q.resume(); return q.on('end', () => r.end('{"text":"فكرني أكلم Karim بكرة"}')); }
+  if (q.url.startsWith('/v1/')) { heard++; q.resume(); return q.on('end', () => r.end(JSON.stringify({ text: said }))); }
   const p = q.url.split('?')[0], f = path.join(root, 'web', p === '/' ? 'index.html' : path.basename(p));
   if (!fs.existsSync(f)) { r.statusCode = 404; return r.end(); }
   r.setHeader('content-type', type[path.extname(f)] || 'text/plain'); r.end(fs.readFileSync(f));
@@ -84,6 +84,33 @@ app.clips.start(); uvicorn.run(app.build_app(), host="127.0.0.1", port=${port}, 
     await p.evaluate(() => dispatchEvent(new Event('online')));
     await wait(async () => await p.evaluate(() => localStorage.getItem('ha.queue')) === '[]' && await p.isHidden('#offline'), 'a change to a deleted task does not block the rest');
     ok(await open() === 'Before the hub,Call Karim', 'deleted stays deleted');
+    // notes: typed without a signal, and spoken. Separate from the recordings and from Claude.
+    await ctx.setOffline(true); await p.click('nav [data-v=notes]'); await p.fill('#note', 'Typed on the train'); await p.click('#savenote');
+    ok(await p.locator('#notelist li').count() === 1, 'a note typed without a signal shows at once'); await ctx.setOffline(false);
+    said = 'Note, spare keys in the blue box';
+    await p.evaluate(async () => {
+      const d = await new Promise(ok => { const r = indexedDB.open('ha', 1); r.onsuccess = () => ok(r.result); }), t = d.transaction(['clips', 'chunks'], 'readwrite'), now = Date.now();
+      t.objectStore('clips').put({ id: now, hid: 'lnote1', auto: true, kind: 'ptt', start: now, end: now + 5e3, packets: 250 }); t.objectStore('chunks').put({ id: now, n: 0, b: new Uint8Array(250 * 166) });
+      await new Promise(ok => t.oncomplete = ok); });
+    const tasksBefore = await open();
+    await p.reload(); await p.click('nav [data-v=notes]');
+    await wait(async () => await p.locator('#notelist li', { hasText: 'spare keys in the blue box' }).count() === 1, 'a spoken note arrives on the Notes page'); await shot('notes');
+    ok(await open() === tasksBefore, 'and makes no task');
+    ok(await p.locator('#notelist li', { hasText: 'Typed on the train' }).count() === 1 && (await api('sync?since=0')).notes.length === 2, 'both notes are on the hub');
+    await p.click('nav [data-v=recordings]'); ok(await p.locator('#clips li', { hasText: 'spare keys' }).count() === 0, 'it is not on the Recordings page');
+    await p.click('nav [data-v=notes]'); await p.click('#notelist li:has-text("spare keys") button:text("Play")'); await p.waitForSelector('#notelist audio'); ok(true, 'its audio plays from there');
+    await p.click('#notelist li:has-text("spare keys") button:text("Delete")'); await wait(async () => (await api('sync?since=0')).notes.filter(n => !n.deleted).length === 1, 'deleting it reaches the hub');
+    await wait(() => p.evaluate(async () => { const d = await new Promise(ok => { const r = indexedDB.open('ha', 1); r.onsuccess = () => ok(r.result); }); return new Promise(ok => { const r = d.transaction('clips').objectStore('clips').getAll(); r.onsuccess = () => ok(!r.result.some(c => c.hid === 'lnote1')); }); }), 'with its recording');
+
+    // a hub from before notes: they wait on the phone, everything else goes through, then the hub is updated
+    let old = true;
+    await ctx.route(hub + '/api/sync**', async r => { if (!old) return r.continue(); const a = await r.fetch(), j = await a.json(); delete j.notes; r.fulfill({ response: a, json: j }); });
+    await ctx.route(hub + '/api/notes**', r => old ? r.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: {} }) : r.continue());
+    await p.fill('#note', 'Early note'); await p.click('#savenote'); await p.waitForSelector('#noteold:not([hidden])'); ok(await p.locator('#notelist li', { hasText: 'Early note' }).count() === 1, 'an old hub: the note stays on the phone, with a notice');
+    await p.click('nav [data-v=today]'); await add('After the note'); await wait(async () => /After the note/.test(await open()), 'a waiting note does not hold up a task');
+    old = false; await p.evaluate(() => dispatchEvent(new Event('online')));
+    await wait(async () => (await api('sync?since=0')).notes.some(n => n.text === 'Early note'), 'it goes to the hub once that is updated');
+    await p.click('nav [data-v=notes]'); await wait(async () => await p.locator('#notelist li').count() === 2 && await p.isHidden('#noteold'), 'all notes are there, once');
     ok(!errs.length, 'no page errors ' + errs.join(' | '));
   } finally { await b.close(); srv.close(); py.kill(); }
 })().catch(e => { console.error(e); process.exit(1); });

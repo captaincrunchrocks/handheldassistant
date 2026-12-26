@@ -36,7 +36,7 @@ Move both boards to chargers, away from the PC. Open the page in Bluefy, **Conne
       thing (the three days after, more tasks, more notes), and the three buttons under
       the preview on the phone change the section too
 - [ ] An Arabic task starts at the right edge, with its box on the right
-- [ ] Hold the remote's button and speak: a voice note arrives and plays, first word included
+- [ ] Hold the remote's button and speak: a voice command arrives and plays, first word included
 - [ ] Tap the remote: a 2-minute meeting arrives and plays
 - [ ] Unplug the display and plug it in again: the phone reconnects and the calendar returns
 

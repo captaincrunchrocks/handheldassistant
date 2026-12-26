@@ -113,7 +113,7 @@ P <text>                    pinned note, shown on top (from the app or Claude)
 V <start> <end or -> <title>  event; a date without a time is all day (sent for 7 days)
 M <count>                   open tasks in all
 T <title>                   open task ("! " in front = high priority; optional tab + due label), up to 36
-S <when><tab><text>         latest notes, newest first: voice notes and meeting summaries, up to 12
+S <when><tab><text>         latest notes, newest first, up to 12, 500 characters each
 ```
 
 The display has three sections (`calendar.h`): the calendar (three days from 9:00 to 21:00, then the
@@ -184,6 +184,8 @@ SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
   Bluetooth events in the background.
 - Push-to-talk clips are decoded to WAV and transcribed on the phone (Apple Speech,
   ar-EG, on-device where supported). The text goes to `/api/transcript`.
+- A push-to-talk clip that starts with "note" or "ملاحظة" is stored as it was said (`notes` table). It never goes to
+  Claude, and the connector has no tool for notes. Notes can also be typed on the phone page.
 - Meetings (or every clip, in "hub STT" mode): the WAV is uploaded to `/api/audio`.
 - Syncs with the hub every 30 s. It pushes the Today screen only when its text
   changes, because each push is an e-ink refresh.
