@@ -58,7 +58,6 @@ uint16_t seq = 0;
 uint32_t recStart = 0, sentTotal = 0;
 
 BLECharacteristic *audioCh, *statusCh;
-BLE2902 *audioCccd;
 volatile bool connected = false;
 volatile int pendingCmd = 0;
 
@@ -107,6 +106,14 @@ void audioTask(void *) {
     head.store(h + 1);
   }
 }
+
+// The BLE library calls onStatus() from inside notify(), so sendOk says whether that
+// packet was really handed over. It isn't when nobody has subscribed yet or the radio's
+// queue is full; the packet then stays in the backlog and is tried again.
+volatile bool sendOk = false;
+class AudioCB : public BLECharacteristicCallbacks {
+  void onStatus(BLECharacteristic *, Status s, uint32_t) override { sendOk = (s == SUCCESS_NOTIFY); }
+};
 
 class ServerCB : public BLEServerCallbacks {
   void onConnect(BLEServer *) override { connected = true; Serial.println("Display connected"); }
@@ -178,8 +185,8 @@ void setup() {
   srv->setCallbacks(new ServerCB());
   BLEService *svc = srv->createService(R_SVC_UUID);
   audioCh = svc->createCharacteristic(R_AUDIO_UUID, BLECharacteristic::PROPERTY_NOTIFY);
-  audioCccd = new BLE2902();
-  audioCh->addDescriptor(audioCccd);
+  audioCh->addDescriptor(new BLE2902());
+  audioCh->setCallbacks(new AudioCB());
   statusCh = svc->createCharacteristic(R_STATUS_UUID, BLECharacteristic::PROPERTY_NOTIFY);
   statusCh->addDescriptor(new BLE2902());
   BLECharacteristic *ctrl = svc->createCharacteristic(R_CTRL_UUID, BLECharacteristic::PROPERTY_WRITE);
@@ -223,14 +230,16 @@ void loop() {
 
   // ---- send: hold back a PTT clip's packets until it is announced ----
   bool canSend = !(mode == PTT && !held);
-  if (connected && canSend && audioCccd->getNotifications()) {
+  if (connected && canSend) {
     for (int i = 0; i < 4; i++) {
       uint32_t t = tail.load(), h = head.load();
       if (t == h) break;
       uint8_t *p = ring + (t % SLOTS) * PKT;
       if (h - t > 2) p[5] |= 1;
       audioCh->setValue(p, PKT);
+      sendOk = false;
       audioCh->notify();
+      if (!sendOk) break;                 // not sent: keep it and retry
       tail.store(t + 1);
       sentTotal++;
       delay(SEND_GAP_MS);

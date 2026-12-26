@@ -50,7 +50,6 @@ uint16_t seq = 0;
 uint32_t recStart = 0, sentTotal = 0;
 
 BLECharacteristic *audioCh, *statusCh;
-BLE2902 *audioCccd;
 volatile bool connected = false;
 volatile int pendingCmd = 0;              // 1 start, 2 stop (from BLE write)
 
@@ -92,6 +91,14 @@ void audioTask(void *) {
     head.store(h + 1);
   }
 }
+
+// The BLE library calls onStatus() from inside notify(), so sendOk says whether that
+// packet was really handed over. It isn't when nobody has subscribed yet or the radio's
+// queue is full; the packet then stays in the backlog and is tried again.
+volatile bool sendOk = false;
+class AudioCB : public BLECharacteristicCallbacks {
+  void onStatus(BLECharacteristic *, Status s, uint32_t) override { sendOk = (s == SUCCESS_NOTIFY); }
+};
 
 class ServerCB : public BLEServerCallbacks {
   void onConnect(BLEServer *) override { connected = true; Serial.println("Receiver connected"); }
@@ -152,8 +159,8 @@ void setup() {
   srv->setCallbacks(new ServerCB());
   BLEService *svc = srv->createService(SVC_UUID);
   audioCh = svc->createCharacteristic(AUDIO_UUID, BLECharacteristic::PROPERTY_NOTIFY);
-  audioCccd = new BLE2902();
-  audioCh->addDescriptor(audioCccd);
+  audioCh->addDescriptor(new BLE2902());
+  audioCh->setCallbacks(new AudioCB());
   statusCh = svc->createCharacteristic(STATUS_UUID, BLECharacteristic::PROPERTY_NOTIFY);
   statusCh->addDescriptor(new BLE2902());
   BLECharacteristic *ctrl = svc->createCharacteristic(CTRL_UUID, BLECharacteristic::PROPERTY_WRITE);
@@ -179,14 +186,16 @@ void loop() {
   if (pendingCmd == 2) { pendingCmd = 0; stopMeeting(); }
 
   // Send from the backlog. Real time is 50 packets/s; catching up runs faster.
-  if (connected && audioCccd->getNotifications()) {
+  if (connected) {
     for (int i = 0; i < 4; i++) {
       uint32_t t = tail.load(), h = head.load();
       if (t == h) break;
       uint8_t *p = ring + (t % SLOTS) * PKT;
       if (h - t > 2) p[5] |= 1;           // more than 40 ms behind: mark as late
       audioCh->setValue(p, PKT);
+      sendOk = false;
       audioCh->notify();
+      if (!sendOk) break;                 // not sent: keep it and retry
       tail.store(t + 1);
       sentTotal++;
       delay(SEND_GAP_MS);
