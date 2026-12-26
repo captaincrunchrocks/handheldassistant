@@ -71,6 +71,8 @@ Wants=network-online.target
 
 [Service]
 EnvironmentFile=$ENV
+# The Claude library looks for a home folder, and a throw-away user has none.
+Environment=HOME=/var/lib/handheld-hub
 WorkingDirectory=$APP
 ExecStart=$APP/venv/bin/python app.py
 Restart=always
