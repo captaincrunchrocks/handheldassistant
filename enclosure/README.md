@@ -64,6 +64,9 @@ Finish every bench test first: step 1 can't be undone.
 6. Cap into the lid from inside, then the button board. Mic in its frame, sound hole to the grille.
 7. Hook the lid in at the front, lower it, two screws from below. If it doesn't close by itself, a wire is trapped.
 
+**Off to charge.** Slide the switch off before every charge, stay nearby, and unplug when it's full. With the switch
+on, the charger never sees the current fall low enough to stop. Write "OFF TO CHARGE" on tape beside the port.
+
 Its own USB ports are inside: open the case and **unplug the cell** before using them.
 
 ## Display
@@ -72,7 +75,9 @@ Its own USB ports are inside: open the case and **unplug the cell** before using
 2. Tray in, ribbon folded round its notch, joiner lying flat. Tape its corners.
 3. Three keys into their holes from inside, then the EE04 on its four pegs. Fold the long ribbon once at 45° and lay it
    in the middle strip. No sharp creases.
-4. Cell on 0.5 mm foam, wires at the top. Antenna flat on the cover above the ribbon, not over the cell.
+4. **Stop: is the 4000 mAh cell cleared?** Its seller's data must allow at least 2.04 A charging and list a built-in
+   protection board (over-charge, over-current, short circuit). If not, leave the cell out and run from USB.
+   Then: cell on 0.5 mm foam, wires at the top. Antenna flat on the cover above the ribbon, not over the cell.
 5. Cover on, then five screws lightly through the edges: three at the top, two at the bottom.
 
 **The 4000 mAh cell has bare wires.** Before it goes near the EE04: tape each end, fit a JST-PH plug, and do bench Stage 5

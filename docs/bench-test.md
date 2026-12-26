@@ -224,6 +224,10 @@ destroy the charger.
 
 ### 5c. Charging
 
+Do this only once the seller's data allows at least 2.04 A and lists a built-in protection board. Start with the
+cell partly charged, in the open on a non-flammable surface, and stay with it. An inline USB meter is a useful
+cross-check, but not proof: it also counts what the board uses.
+
 1. With USB in and the switch ON, log `VBAT` every 5 s for about 10 minutes.
 2. The voltage should **rise slowly**.
 3. Touch-check the board and cell every few minutes. Warm is fine; hot isn't.
