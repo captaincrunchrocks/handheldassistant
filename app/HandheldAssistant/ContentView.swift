@@ -223,12 +223,7 @@ struct MeetingsView: View {
                     }
                 }
             }
-        }
-        .overlay {
-            if model.meetings.isEmpty && display.recording != .meeting {
-                ContentUnavailableView("No meetings yet", systemImage: "waveform",
-                                       description: Text("Tap the remote's button once to record a meeting."))
-            }
+            RecordingsSection()
         }
         .navigationTitle("Meetings")
         .refreshable { await model.refresh() }

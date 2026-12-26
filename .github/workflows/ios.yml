@@ -1,0 +1,57 @@
+# Builds the iPhone app on GitHub's Mac, so no Mac is needed here. The .ipa is unsigned:
+# sign it with your own Apple ID when you install it (app/README.md).
+name: iPhone app
+on:
+  push:
+    paths: ["app/**", "tools/meeting_recv.py", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audio decoder matches the Python one
+        run: |
+          mkdir -p /tmp/c && cd /tmp/c
+          python3 "$GITHUB_WORKSPACE/app/Checks/make_packets.py"
+          swiftc "$GITHUB_WORKSPACE"/app/Checks/main.swift "$GITHUB_WORKSPACE"/app/HandheldAssistant/IMADecoder.swift -o check
+          ./check
+      - run: brew install xcodegen
+      - name: Generate the project
+        run: cd app && xcodegen generate
+      - name: Build for iPhone (unsigned)
+        run: |
+          cd app
+          xcodebuild -project HandheldAssistant.xcodeproj -scheme HandheldAssistant \
+            -configuration Release -sdk iphoneos -derivedDataPath /tmp/dd \
+            CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning:|BUILD" 
+          test -d /tmp/dd/Build/Products/Release-iphoneos/HandheldAssistant.app
+          mkdir -p /tmp/ipa/Payload
+          cp -R /tmp/dd/Build/Products/Release-iphoneos/HandheldAssistant.app /tmp/ipa/Payload/
+          cd /tmp/ipa && zip -qr HandheldAssistant.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandheldAssistant-ipa
+          path: /tmp/ipa/HandheldAssistant.ipa
+      - name: Start it in the simulator
+        run: |
+          cd app
+          xcodebuild -project HandheldAssistant.xcodeproj -scheme HandheldAssistant \
+            -configuration Debug -sdk iphonesimulator -derivedDataPath /tmp/ds \
+            CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD"
+          ID=$(xcrun simctl list devices available | grep -m1 -E "iPhone" | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID"
+          xcrun simctl install "$ID" /tmp/ds/Build/Products/Debug-iphonesimulator/HandheldAssistant.app
+          xcrun simctl launch "$ID" com.handheldassistant.app
+          sleep 15
+          xcrun simctl io "$ID" screenshot /tmp/screen.png
+          xcrun simctl spawn "$ID" launchctl list | grep com.handheldassistant.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshot
+          path: /tmp/screen.png
+          if-no-files-found: ignore

@@ -1,0 +1,31 @@
+# XcodeGen spec: `xcodegen generate` in this folder writes HandheldAssistant.xcodeproj.
+name: HandheldAssistant
+options:
+  bundleIdPrefix: com.handheldassistant
+  deploymentTarget: { iOS: "17.0" }
+settings:
+  SWIFT_VERSION: "5.0"
+  MARKETING_VERSION: "0.3"
+  CURRENT_PROJECT_VERSION: "1"
+targets:
+  HandheldAssistant:
+    type: application
+    platform: iOS
+    sources: [HandheldAssistant]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Assistant
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [bluetooth-central]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSBluetoothAlwaysUsageDescription: Talks to your desk display.
+        NSSpeechRecognitionUsageDescription: Turns your voice notes into tasks.
+        NSLocalNetworkUsageDescription: Reaches your hub on the home network.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.handheldassistant.app
+      TARGETED_DEVICE_FAMILY: "1"

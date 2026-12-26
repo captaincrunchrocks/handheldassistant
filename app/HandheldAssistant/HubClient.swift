@@ -91,6 +91,8 @@ final class AppModel: ObservableObject {
     @Published var screenSynced = false          // ...and the display has it
     @Published var health: HubHealth?
 
+    @Published var recordings: [Recording] = RecordingStore.load()
+
     let display = DisplayLink()
     private var rev = 0
     private var lastScreen = ""          // what the e-ink shows now; push only on change
@@ -182,12 +184,37 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// No hub yet: a clip is still saved, and push-to-talk is transcribed on the phone.
+    private func handleWithoutHub(kind: DisplayLink.ClipKind, wav: URL, start: Date) async {
+        guard kind == .ptt else { note("Meeting saved on this phone (no hub set)"); return }
+        var heard = ""
+        do { heard = try await Transcriber.transcribe(wav: wav) } catch {
+            note("Speech-to-text failed: \(error.localizedDescription)")
+        }
+        lastClip = LastClip(at: start, heard: heard,
+                            reply: "Saved on this phone. Set up the hub to turn clips into tasks.")
+    }
+
+    func delete(_ r: Recording) {
+        try? FileManager.default.removeItem(at: r.url)
+        recordings = RecordingStore.load()
+    }
+
     private func handle(kind: DisplayLink.ClipKind, clip: ClipRecorder, start: Date, end: Date) async {
-        guard let hub else { note("No hub set"); return }
-        let url = FileManager.default.temporaryDirectory.appending(path: "clip-\(Int(start.timeIntervalSince1970)).wav")
+        let url = RecordingStore.url(kind: kind.rawValue, start: start)
         do {
-            try clip.writeWAV(to: url)
+            try clip.writeWAV(to: url)         // saved on the phone first, whatever happens next
+            recordings = RecordingStore.load()
             note("\(kind.rawValue): \(clip.samples.count / 16000) s, \(clip.lost) packets lost")
+        } catch {
+            note("Could not save the recording: \(error.localizedDescription)")
+            return
+        }
+        guard let hub else {
+            await handleWithoutHub(kind: kind, wav: url, start: start)
+            return
+        }
+        do {
             let result: IngestResult
             var heard = ""
             // Apple's file recogniser is meant for short audio; meetings go to the hub.

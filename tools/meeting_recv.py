@@ -67,6 +67,7 @@ class Session:
         self.got = self.lost = self.late = self.dup = 0
         self.t0 = None
         self.bytes = 0
+        self.stop_at = None     # "stop" seen: close once packets dry up
 
     def open(self):
         self.close()
@@ -76,6 +77,7 @@ class Session:
         self.wav.setsampwidth(2)
         self.wav.setframerate(RATE)
         self.expect = None
+        self.stop_at = None
         self.got = self.lost = self.late = self.dup = self.bytes = 0
         self.t0 = time.time()
         print(f"\n>> recording to {name}")
@@ -94,6 +96,8 @@ class Session:
             return
         if self.wav is None:
             self.open()      # joined mid-meeting
+        if self.stop_at:
+            self.stop_at = time.time()
         seq, pred, index, flags = struct.unpack_from("<HhBB", data)
         if self.expect is not None:
             gap = (seq - self.expect) & 0xFFFF
@@ -130,8 +134,11 @@ async def run(args, sess):
                     if text.startswith("start"):
                         sess.open()
                     elif text.startswith("stop"):
+                        # Status lines overtake queued audio, so the last packets may
+                        # still be coming. The loop below closes the file.
                         print(f"\n   device: {text}")
-                        sess.close()
+                        if sess.wav:
+                            sess.stop_at = time.time()
                         return
                     print(f"   device: {text}")
 
@@ -144,7 +151,10 @@ async def run(args, sess):
                     await client.write_gatt_char(CTRL_UUID, b"start", response=True)
                     args.start = False
                 while not disconnected.is_set():
-                    await asyncio.sleep(1)
+                    await asyncio.sleep(0.25)
+                    if sess.stop_at and time.time() - sess.stop_at >= 3:
+                        sess.stop_at = None
+                        sess.close()
                     if sess.wav and time.time() - last_report >= 5:
                         last_report = time.time()
                         el = time.time() - sess.t0

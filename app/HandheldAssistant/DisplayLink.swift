@@ -33,6 +33,9 @@ final class DisplayLink: NSObject, ObservableObject {
     private var chars: [CBUUID: CBCharacteristic] = [:]
     private var clip: ClipRecorder?
     private var clipStart = Date()
+    private var clipKind: ClipKind = .ptt
+    private var clipEnd: Date?              // set by "stop"; the clip closes once packets dry up
+    private var closeTimer: DispatchWorkItem?
 
     override init() {
         super.init()
@@ -73,21 +76,53 @@ final class DisplayLink: NSObject, ObservableObject {
             remoteBacklog = text[r].trimmingCharacters(in: CharacterSet(charactersIn: "()"))
         }
         if text.hasPrefix("start") {
-            recording = text.contains("mode=meeting") ? .meeting : .ptt
-            recordingSince = Date()
-            clip = ClipRecorder()
-            clipStart = Date()
-        } else if text.hasPrefix("stop"), let kind = recording, let c = clip {
+            finishClip()
+            openClip(text.contains("mode=meeting") ? .meeting : .ptt)
+        } else if text.hasPrefix("stop"), clip != nil {
             recording = nil
             recordingSince = nil
-            clip = nil
-            // Late packets from the backlog may still be on their way; the firmware sends the
-            // backlog before the next clip, so a short grace period is enough for push-to-talk.
-            let start = clipStart
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                self?.onClip?(kind, c, start, Date())
-            }
+            clipEnd = Date()
+            scheduleClose()
         }
+    }
+
+    private func openClip(_ kind: ClipKind) {
+        clip = ClipRecorder()
+        clipKind = kind
+        clipStart = Date()
+        clipEnd = nil
+        recording = kind
+        recordingSince = clipStart
+    }
+
+    /// The display sends status lines ahead of queued audio, so "stop" can arrive before the
+    /// last packets. Wait until none has come for 3 s (an e-ink redraw can hold
+    /// them back for about 1.6 s), then hand the clip over.
+    private func scheduleClose() {
+        closeTimer?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.finishClip() }
+        closeTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    private func finishClip() {
+        closeTimer?.cancel()
+        closeTimer = nil
+        guard let c = clip else { return }
+        clip = nil
+        recording = nil
+        recordingSince = nil
+        if !c.samples.isEmpty { onClip?(clipKind, c, clipStart, clipEnd ?? Date()) }
+        clipEnd = nil
+    }
+
+    private func handleAudio(_ pkt: AudioPacket) {
+        if clip == nil {                    // connected after the recording started
+            openClip(pkt.pushToTalk ? .ptt : .meeting)
+        }
+        clip?.add(pkt)
+        // No "stop" yet: a push-to-talk clip we joined late may never get one.
+        if clipEnd != nil || (pkt.pushToTalk && pkt.late) { scheduleClose() }
     }
 }
 
@@ -142,7 +177,7 @@ extension DisplayLink: CBCentralManagerDelegate, CBPeripheralDelegate {
         if ch.uuid == Self.status, let s = String(data: v, encoding: .utf8) {
             handleStatus(s)
         } else if ch.uuid == Self.audio, let pkt = AudioPacket(v) {
-            clip?.add(pkt)
+            handleAudio(pkt)
         }
     }
 }
