@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desk assistant</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f3a5f'/%3E%3Cpath d='M9 13v6M13 9v14M17 12v8M21 7v18M25 13v6' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f1f2f0,#111417);--card:light-dark(#fff,#1b2025);--ink:light-dark(#15191d,#eef0f1);--dim:light-dark(#5b646c,#a3adb5);--line:light-dark(#dcdfdc,#2d343a);--blue:light-dark(#1f3a5f,#9cc1ee);--fill:light-dark(#1f3a5f,#2f5b93);--ok:light-dark(#216b40,#74cf98);--red:light-dark(#b3261e,#ff8d84);--redfill:#b3261e}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,"Segoe UI",sans-serif;display:flex;flex-direction:column;-webkit-text-size-adjust:100%}
+main{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+section{max-width:640px;margin:0 auto}
+h1{font-size:32px;line-height:1.1;margin:0}h2{font-size:17px;margin:26px 0 8px}
+p{margin:0}.dim{color:var(--dim);font-size:14px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.card,ul{background:var(--card);border-radius:14px;list-style:none;margin:0;padding:0}
+.card{padding:14px}.card+.card{margin-top:10px}
+li{display:flex;align-items:center;gap:10px;padding:6px 14px;min-height:54px}li+li{border-top:1px solid var(--line)}
+li .t{flex:1;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start}li small{display:block;color:var(--dim);font-size:13px}
+button,.btn{font:inherit;font-weight:600;border:0;border-radius:11px;min-height:44px;padding:8px 15px;background:light-dark(#e4e9ef,#2b343d);color:var(--blue);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;touch-action:manipulation}
+button:disabled{opacity:.45}.main{background:var(--fill);color:#fff}.stop{background:var(--redfill);color:#fff}.wide{width:100%}
+.plain{background:none;padding:0 6px;min-width:44px}.warn{color:var(--red)}
+:focus-visible{outline:3px solid #4d8fdd;outline-offset:2px}
+input,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:8px 11px;-webkit-appearance:none;appearance:none}
+label{display:block;font-size:14px;color:var(--dim)}label input{margin-top:3px}
+.places{display:flex;gap:8px;flex-basis:100%;margin-top:8px}.places button{flex:1;padding:8px 4px}
+.row{display:flex;gap:9px;align-items:end;flex-wrap:wrap;margin-top:10px}.row>*{flex:1 1 90px}
+.box{width:26px;height:26px;border:2px solid var(--dim);border-radius:7px}
+.time{font-weight:650;color:var(--blue);width:56px;flex:none;font-variant-numeric:tabular-nums;font-size:15px}
+.pill{font-size:13px;font-weight:600;padding:0 13px;border-radius:99px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}.on .dot{background:var(--ok)}
+.rec{background:var(--redfill);color:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.rec b{font-size:24px;font-variant-numeric:tabular-nums;display:block;line-height:1.15}.rec div{flex:1}.rec button{background:#fff;color:#8e1c15}
+.dev{background:#25292d;border-radius:16px;padding:10px 10px 18px;margin:0 auto}
+.eink{display:block;width:100%;height:auto;border-radius:3px}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:9px 0}.kv+.kv{border-top:1px solid var(--line)}.kv span:last-child{color:var(--dim);text-align:end;overflow-wrap:anywhere}.kv .good{color:var(--ok)!important}
+progress{width:100%;height:9px;accent-color:var(--fill);margin-top:9px}
+audio{width:100%;margin-top:4px}
+nav{display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;background:none;border-radius:0;min-height:54px;color:var(--dim);font-size:14px}nav [aria-current=page]{color:var(--blue);box-shadow:inset 0 3px var(--blue)}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(68px + env(safe-area-inset-bottom,0px));margin:auto;max-width:460px;background:#15191d;color:#fff;border-radius:12px;padding:7px 8px 7px 15px;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px}
+#toast button{background:none;color:#a9cdf8}
+pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}summary{min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--blue);cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<div style="max-width:640px;margin:0 auto">
+ <div class="card" id="nobt" hidden style="margin-bottom:14px"><b>Open this page in Bluefy</b>
+  <p class="dim" style="margin:4px 0 10px">This browser can't use Bluetooth. On an iPhone, install the free Bluefy browser and open this address in it. On a PC, use Chrome or Edge.</p>
+  <a class="btn main" href="https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055">Get Bluefy</a> <button id="copy">Copy address</button></div>
+ <div class="rec" id="rec" hidden><div><span id="reckind"></span><b id="rectime">00:00</b></div><button id="recstop">Stop</button></div>
+</div>
+
+<section id="today">
+ <div class="head"><div><h1>Today</h1><p class="dim" id="date"></p></div><button class="pill link" id="pill"></button></div>
+ <p class="dim" id="offline" role="status" hidden style="margin:0 2px 12px"></p>
+ <form class="card" id="add"><label for="title">Task or event</label><input id="title" autocomplete="off" dir="auto" enterkeyhint="done">
+  <div class="row"><label style="flex-basis:100%">Date<input type="date" id="day"></label><label>From<input type="time" id="clock"></label><label>To<input type="time" id="until"></label></div>
+  <div class="row"><button class="main" id="addtask">Add task</button><button type="button" id="addevent">Add event</button></div><button type="button" class="wide" id="tonote" style="margin-top:10px" hidden>Move to notes</button></form>
+ <h2>Calendar</h2><ul id="events"></ul>
+ <h2>Tasks</h2><ul id="tasks"></ul>
+ <h2>Pinned to the display</h2>
+ <form class="card" id="pinform"><label for="pin">Short note at the top of the screen</label><input id="pin" maxlength="52" autocomplete="off" dir="auto"><div class="row"><button>Pin note</button><button type="button" id="unpin">Clear</button></div></form>
+</section>
+
+<section id="notes" hidden>
+ <div class="head"><h1>Notes</h1><button class="pill link"></button></div>
+ <form class="card" id="noteform"><label for="note">New note</label><textarea id="note" rows="3" dir="auto" style="margin-top:3px;resize:vertical"></textarea>
+  <div class="row"><button class="main" id="savenote"></button><button type="button" id="recnote"></button><button type="button" id="cancelnote" hidden>Cancel</button></div></form>
+ <p class="dim" style="margin:10px 2px 16px">Type it, or tap Record note and talk to the remote. You can also hold the remote's button and start with "note" or "ملاحظة". Notes don't become tasks, and Claude can't look them up in a chat. A long note is sent to Claude once, only to make its two-line version; the full text stays under Show all.</p>
+ <p class="dim warn" id="noteold" hidden style="margin:0 2px 16px">The hub on the Pi needs its update for notes. They are kept on this phone until then.</p>
+ <ul id="notelist"></ul>
+</section>
+
+<section id="recordings" hidden>
+ <div class="head"><h1>Recordings</h1><button class="pill link"></button></div>
+ <button class="main wide" id="meet"></button>
+ <p class="dim" style="margin:10px 2px 16px">Or use the remote: hold its button to talk, tap it for a meeting. What you say becomes tasks and events; start with "note" to make a note instead. Keep this page open with the screen on. If you leave it, the display keeps about 8 minutes and sends them when you come back.</p>
+ <p class="dim" style="margin:0 2px 16px">Under each recording, tap Tasks, Calendar or Notes to put it there instead.</p>
+ <p class="dim warn" id="moveold" hidden style="margin:0 2px 16px">The hub on the Pi needs its update before a recording can be moved.</p>
+ <ul id="clips"></ul>
+ <div id="meetings"></div>
+</section>
+
+<section id="device" hidden>
+ <div class="head"><h1>Device</h1><button class="pill link"></button></div>
+ <div class="dev"><canvas class="eink" id="eink" width="1296" height="960" role="img" aria-label="Preview of the e-ink display"></canvas></div>
+ <div class="row" id="pages" style="margin:10px 0" role="group" aria-label="Page on the display"><button data-p="0">Calendar</button><button data-p="1">Tasks</button><button data-p="2">Notes</button></div>
+ <p class="dim" style="margin:8px 2px">On the display, KEY3 locks the screen, KEY2 goes from calendar to tasks to notes, and KEY1 shows the next page of the same thing. Events before 9 am, after 9 pm or all day go above or below the hours.</p>
+ <div class="card"><button class="main wide" id="connect"></button>
+  <div class="kv" style="margin-top:6px"><span>Display</span><span id="s-display"></span></div><div class="kv"><span>Remote</span><span id="s-remote"></span></div></div>
+ <h2>Screen lock</h2>
+ <form class="card" id="lockform"><p id="lockstate" style="margin:0 0 8px;font-weight:600"></p>
+  <p class="dim">Hides the display after 5 minutes without use, or when you press KEY3. To open it, hold the remote's button and say the code. This page must be open and online. It knows the code, not your voice: anyone who says the right code opens it.</p>
+  <div class="row"><label style="flex-basis:100%">Code, 4 to 8 digits<input id="code" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label></div>
+  <div class="row"><button class="main" id="lockset"></button><button type="button" id="locknow"></button><button type="button" id="lockoff">Turn off</button></div>
+  <div class="row"><label style="flex-basis:100%">Picture on the lock screen<input id="pic" type="file" accept="image/*"></label></div>
+  <div id="picbox" hidden><canvas class="eink" id="picshow" width="648" height="438" role="img" aria-label="The picture as the display will show it"></canvas>
+   <label>Less black or more black<input id="piccut" type="range" min="1" max="255"></label><div class="row"><button type="button" class="main" id="picsend">Send to the display</button></div></div></form>
+ <h2>Software updates</h2><div class="card" id="fw"></div>
+ <h2>Hub</h2>
+ <form class="card" id="hubform"><p class="dim">Optional. The hub turns speech into tasks and shares them with Claude. Without it, tasks stay on this phone. It needs an https:// address.</p>
+  <div class="row"><label style="flex-basis:100%">Address<input id="huburl" type="url" placeholder="https://hub.example.com" autocapitalize="none" autocorrect="off"></label><label style="flex-basis:100%">Token<input id="hubtoken" type="password" autocomplete="off"></label></div>
+  <div class="row"><button class="main">Save and connect</button><button type="button" id="huboff">Turn off</button></div><p class="dim" id="hubstate" style="margin-top:10px"></p></form>
+ <details class="card" style="margin-top:24px"><summary>Log</summary><button id="copylog">Copy log</button><pre id="log"></pre></details>
+</section>
+</main>
+<nav><button data-v="today">Today</button><button data-v="notes">Notes</button><button data-v="recordings">Recordings</button><button data-v="device">Device</button></nav>
+<div id="toast" role="status" hidden><span></span><button></button></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
