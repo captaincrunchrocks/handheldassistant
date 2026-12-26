@@ -61,74 +61,46 @@ const mats = {
 };
 
 const loader = new STLLoader();
-const load = (n) => new Promise(r => loader.load(`stl/${n}.stl`, g => { g.computeVertexNormals(); r(g); }));
+const load = (n) => new Promise(r => loader.load(`v6/${n}.stl`, g => { g.computeVertexNormals(); r(g); }));
 async function mesh(name, mat = pla) {
   const g = await load(name);
   const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; return m;
 }
 
-// ---------- e-ink Today screen ----------
-function screenTexture() {
-  const c = document.createElement('canvas'); c.width = 1296; c.height = 960;
-  const x = c.getContext('2d'); x.scale(2, 2);
-  const paper = '#e8e5dc', ink = '#1c1c1c';
-  x.fillStyle = paper; x.fillRect(0, 0, 648, 480);
-  x.fillStyle = ink; x.strokeStyle = ink;
-  x.font = 'bold 34px Helvetica, Arial, sans-serif'; x.fillText('Tue 22 Dec', 22, 50);
-  x.font = '20px Helvetica, Arial, sans-serif'; x.fillText('6 tasks  ·  3 events', 440, 48);
-  x.lineWidth = 2; x.strokeRect(18, 68, 612, 44);
-  x.font = '20px Helvetica, Arial, sans-serif'; x.fillText('✦  Flight moved to 18:40 - leave by 16:30', 32, 97);
-  x.font = 'bold 18px Helvetica, Arial, sans-serif'; x.fillText('CALENDAR', 22, 146);
-  const ev = [['09:30', 'Design review - Hany, Mona'], ['13:00', 'Lunch with Omar'], ['16:30', 'Leave for the airport']];
-  x.font = '22px Helvetica, Arial, sans-serif';
-  ev.forEach((e, i) => { x.fillText(e[0], 22, 178 + i * 32); x.fillText(e[1], 100, 178 + i * 32); });
-  x.font = 'bold 18px Helvetica, Arial, sans-serif'; x.fillText('TO DO', 22, 286);
-  const tk = ['Send the quote to Karim', 'Order 18650 spares', 'Book a dentist appointment', 'Pay the internet bill'];
-  x.font = '22px Helvetica, Arial, sans-serif';
-  tk.forEach((t, i) => { x.lineWidth = 2; x.strokeRect(24, 300 + i * 25, 16, 16); x.fillText(t, 52, 316 + i * 25); });
-  x.fillRect(0, 408, 648, 2);
-  x.font = '18px Helvetica, Arial, sans-serif'; x.fillText('Remote: linked     Phone: linked', 22, 432);
-  x.font = 'bold 24px Helvetica, Arial, sans-serif'; x.fillText('Hold the remote button to talk', 22, 464);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
-}
+// All parts come out of check.py in their assembled places: python3 check.py <this folder>/v6
+// v6/eink.png is the phone page's own preview of the display (web/preview.js).
+const D = { W: 130.8, H: 105.7, depth: 16.6, wl: 2.4, wb: 3.2, aw: 119.232, ah: 88.32 };
+const tags = [];                                        // [text, object, point in part coordinates, side]
+const tag = (t, o, p, s = 'r') => tags.push([t, o, new THREE.Vector3(...p), s]);
+const steel = new THREE.MeshStandardMaterial({ color: 0xa9adb2, roughness: 0.3, metalness: 0.9 });
+const ribbonM = new THREE.MeshStandardMaterial({ color: 0xb8741a, roughness: 0.5 });
+mats.board = new THREE.MeshStandardMaterial({ color: 0x25523f, roughness: 0.5 });
+mats.lipo = new THREE.MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.35, metalness: 0.4 });
+function screw(len) { const g = new THREE.Group(); const a = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.8, len, 20), steel), h = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 1.1, 1.3, 24), steel);
+  a.position.y = -len / 2; h.position.y = -0.65; a.castShadow = h.castShadow = true; g.add(a, h); return g; }      // head at the top, pointing down (-Y)
 
-// display geometry (must match display.scad)
-const D = { pw: 125.4, ph: 99.5, pt: 1.18, aw: 119.232, ah: 88.32, aLeft: 3.08, aBot: 8.18, wall: 3.5, clr: 0.3, face: 1.6, win: 1.0, depth: 15, W: 133.0, H: 107.1 };
-
-async function displayGroup(exploded = false) {
+async function displayGroup(x = 0) {
   const g = new THREE.Group();
-  const e = exploded ? 1 : 0;
-  const shell = await mesh('display_shell'); g.add(shell);
-  const back = await mesh('display_back'); back.position.z = 46 * e; g.add(back);
-  const keys = await mesh('display_keys');
-  // three key plungers placed as in keys_in_place(): axis along +X at the control wall
-  const keyY = [31.59, 40.93, 50.26].map(p => (D.H - D.wall - 8) - p);
-  const zComp = D.face + D.win + D.pt + 0.5 + 1.6;
-  for (const y of keyY) { const k = keys.clone(); k.rotation.y = Math.PI / 2; k.position.set(D.W - D.wall - 0.8 + 12 * e, y, zComp + 1.75); g.add(k); }
-  const panel = await mesh('display_proxy_panel', mats.panelEdge); panel.position.z = -26 * e; g.add(panel);
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(D.aw, D.ah), new THREE.MeshStandardMaterial({ map: screenTexture(), roughness: 0.85 }));
-  scr.rotation.y = Math.PI;
-  scr.position.set(D.wall + D.clr + D.aLeft + D.aw / 2, D.wall + D.clr + D.aBot + D.ah / 2, D.face + D.win - 0.02 - 26 * e);
-  g.add(scr);
-  const board = await mesh('display_proxy_board', mats.pcb); board.position.z = 20 * e; g.add(board);
+  const put = async (n, m, z, dx = 0) => { const o = await mesh('display_' + n, m); o.position.set(dx * x, 0, z * x); g.add(o); return o; };
+  const shell = await put('shell', pla, 0), panel = await put('p_panel', mats.panelEdge, 34), tray = await put('tray', pla, 66);
+  const keys = await put('keys', pla, 66, -22);
+  const cell = await put('p_cell', mats.lipo, 100), board = await put('p_board', mats.board, 100), rib = await put('p_ribbon', ribbonM, 100), back = await put('back', pla, 176);
+  const tex = await new THREE.TextureLoader().loadAsync('v6/eink.png'); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(D.aw, D.ah), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+  scr.rotation.y = Math.PI; scr.position.set(D.W / 2, D.wb + 0.3 + 8.18 + D.ah / 2, 1.6 - 0.03 + 34 * x); g.add(scr);
+  for (const [sx, top] of [[4.6, 0], [121.4, 0], [4.6, 1], [121.4, 1], [70, 1]]) { const s = screw(6); s.position.set(D.W - D.wl - sx, top ? D.H + 16 * x : -16 * x, 11 + 176 * x); if (!top) s.rotation.x = Math.PI; g.add(s); }
+  if (x) { tag('Front shell, face down', shell, [128, 4, 8]); tag('E-ink panel, face down', panel, [126, 4, 3]); tag('Tray', tray, [126, 4, 5]); tag('Three keys', keys, [1, 52, 8], 'l');
+    tag('EE04 display board', board, [6, 14, 8], 'l'); tag('Ribbon joiner', rib, [67, 22, 10], 't'); tag('4000 mAh battery', cell, [126, 14, 10]); tag('Back cover', back, [128, 4, 15]); tag('5 screws, M2 × 6', back, [7, -16, 11], 'l'); }
   return g;
 }
-
-async function remoteGroup(exploded = false) {
-  const g = new THREE.Group(); const e = exploded ? 1 : 0;
-  g.add(await mesh('remote_tub'));
-  const lid = await mesh('remote_lid'); lid.position.z = 34 * e; g.add(lid);
-  const cap = await mesh('remote_cap');
-  // cap module origin = lid top; remote.scad places it at (btn_c, Hz)
-  const L = 92.6, Wd = 55.1, Hz = 30;
-  cap.position.set(L * 0.44, Wd - 2.4 - 0.4 - 1.4 - 16.2 - 0.6, Hz + 52 * e); g.add(cap);
-  if (exploded) {
-    g.add(await mesh('remote_proxy_board', mats.pcb));
-    const h = await mesh('remote_proxy_holder', mats.holder); g.add(h);
-    const tp = await mesh('remote_proxy_tp4056', mats.pcbBlue); tp.position.z = 9; g.add(tp);
-    const mic = await mesh('remote_proxy_mic', mats.micPcb); mic.position.z = 34; g.add(mic);
-    const sw = await mesh('remote_proxy_switch', mats.perf); sw.position.z = 24; g.add(sw);
-  }
+async function remoteGroup(x = 0) {
+  const g = new THREE.Group();
+  const put = async (n, m, z, dy = 0) => { const o = await mesh('remote_' + n, m); o.position.set(0, dy * x, z * x); g.add(o); return o; };
+  const tub = await put('tub', pla, 0), cell = await put('p_cell', mats.lipo, 32), tp = await put('p_tp', mats.pcbBlue, 32), sl = await put('p_slide', steel, 32), deck = await put('deck', pla, 40), board = await put('p_board', mats.board, 54);
+  const btn = await put('p_button', mats.perf, 72), cap = await put('cap', pla, 86), mic = await put('p_mic', mats.micPcb, 84), lid = await put('lid', pla, 112);
+  for (const y of [5, 28.6]) { const s = screw(16); s.rotation.x = -Math.PI / 2; s.position.set(72.2, y, 13 - 30 * x); g.add(s); }
+  if (x) { tag('Lid', lid, [76, 17, 27]); tag('Button cap', cap, [54, 17, 29]); tag('Microphone', mic, [6.8, 17, 28], 'l'); tag('Button on perfboard', btn, [56, 17, 21]); tag('ESP32-S3 board', board, [66, 17, 17]);
+    tag('Deck (keeps the battery apart)', deck, [2.6, 17, 12.2], 'l'); tag('650 mAh battery', cell, [4, 17, 6], 'l'); tag('USB-C charger', tp, [74, 17, 5]); tag('Slide switch', sl, [58, 31, 9]); tag('Base', tub, [0, 17, 14], 'l'); tag('2 screws, M2 × 16', tub, [73, 17, -24]); }
   return g;
 }
 
@@ -141,38 +113,34 @@ function camera(pos, look, fov = 30) {
 }
 
 let cam;
-if (scene === 'hero' || scene === 'hero_side') {
-  const stand = zUp(await mesh('display_stand')); stand.position.set(-54, 0, 31); world.add(stand);
-  // display seated in the stand: groove front face at y = 22.4, bottom at z = 6, leaning back 18 deg
-  const d = await displayGroup();
-  const m = new THREE.Matrix4()
-    .multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2))
-    .multiply(new THREE.Matrix4().makeTranslation(120.5, 22.4, 6))
-    .multiply(new THREE.Matrix4().makeRotationX(-18 * Math.PI / 180))
-    .multiply(new THREE.Matrix4().makeRotationZ(Math.PI))
-    .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
-  const holder = new THREE.Group(); d.matrixAutoUpdate = false; d.matrix.copy(m); holder.add(d); holder.position.set(-54, 0, 31); world.add(holder);
-  const r = zUp(await remoteGroup()); r.rotation.y = 0.5; r.position.set(78, 0, 70); world.add(r);
-  cam = scene === 'hero_side' ? camera([-500, 40, -10], [0, 40, -10], 20) : camera([175, 175, 400], [20, 36, 20], 27);
-} else if (scene === 'display_front') {
-  world.add(displayStanding(await displayGroup())); world.children.at(-1).position.y = 0;
-  cam = camera([-165, 105, 250], [0, 52, 0], 28);
-} else if (scene === 'display_back') {
-  world.add(displayStanding(await displayGroup()));
-  cam = camera([200, 125, -230], [0, 50, 0], 28);
-} else if (scene === 'display_exploded') {
-  const g = await displayGroup(true); world.add(displayStanding(g));
-  cam = camera([-300, 150, 250], [0, 52, 6], 28);
-} else if (scene === 'remote') {
-  const r = zUp(await remoteGroup()); world.add(r);
-  cam = camera([-90, 135, 170], [46, 12, -27], 28);
-} else if (scene === 'remote_ports') {
-  const r = zUp(await remoteGroup()); world.add(r);
-  cam = camera([210, 85, 70], [46, 14, -27], 28);
-} else if (scene === 'remote_exploded') {
-  const r = zUp(await remoteGroup(true)); world.add(r);
-  cam = camera([-120, 190, 170], [46, 34, -27], 30);
+async function seated() {                               // display in its stand, leaning back 18 degrees
+  const w = new THREE.Group(); w.add(zUp(await mesh('display_stand')));
+  const d = await displayGroup(); d.matrixAutoUpdate = false;
+  d.matrix.makeRotationX(-Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(52 + D.W / 2, 18.4, 6)).multiply(new THREE.Matrix4().makeRotationX(-18 * Math.PI / 180))
+    .multiply(new THREE.Matrix4().makeRotationZ(Math.PI)).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+  w.add(d); return w;
 }
+const at = (o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; world.add(o); return o; };
+if (scene === 'hero') { at(await seated(), -62, 0, 30); at(zUp(await remoteGroup()), 58, 0, 98, 0.35); cam = camera([120, 190, 430], [14, 40, 20], 25); }
+else if (scene === 'display_back') { at(await seated(), -52, 0, 30); cam = camera([190, 150, -330], [0, 48, 0], 24); }
+else if (scene === 'display_exploded') {
+  at(zUp(await displayGroup(1)), -D.W / 2, 45, D.H / 2);
+  cam = camera([-120, 330, 560], [0, 128, 0], 28);
+} else if (scene === 'remote') { at(zUp(await remoteGroup()), -38, 0, 17); cam = camera([110, 120, 150], [0, 12, 0], 28); }
+else if (scene === 'remote_exploded') { at(zUp(await remoteGroup(1)), -38, 40, 17); cam = camera([75, 215, 380], [0, 98, 0], 27); }
 renderer.render(world, cam);
+// callouts
+const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.style.cssText = 'position:absolute;left:0;top:0;font:600 19px Inter,Helvetica,Arial,sans-serif'; document.body.append(svg);
+world.updateMatrixWorld(true);
+const P = tags.map(([t, o, p, s]) => { const v = o.localToWorld(p.clone()).project(cam); return { t, s, x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H }; });
+for (const s of 'lrtb') { let last = -1e9;
+  for (const q of P.filter(q => q.s === s).sort((a, b) => s === 'l' || s === 'r' ? a.y - b.y : a.x - b.x)) {
+    let tx, ty, anchor = 'start';
+    if (s === 'l' || s === 'r') { ty = Math.max(q.y, last + 34); last = ty; tx = s === 'l' ? 390 : 1010; anchor = s === 'l' ? 'end' : 'start'; }
+    else { tx = Math.max(q.x, last + 20); last = tx + q.t.length * 10.5; ty = s === 't' ? q.y - 60 : q.y + 80; }
+    const e = (n, a) => { const k = document.createElementNS('http://www.w3.org/2000/svg', n); for (const i in a) k.setAttribute(i, a[i]); svg.append(k); return k; };
+    e('line', { x1: q.x, y1: q.y, x2: tx + (s === 'l' ? 8 : s === 'r' ? -8 : 0), y2: s === 't' ? ty + 7 : s === 'b' ? ty - 20 : ty, stroke: '#9b3f12', 'stroke-width': 1.6 }); e('circle', { cx: q.x, cy: q.y, r: 4, fill: '#9b3f12' });
+    e('text', { x: tx, y: s === 'l' || s === 'r' ? ty + 6 : ty, 'text-anchor': anchor, fill: '#1c1a17' }).textContent = q.t;
+  } }
 document.title = 'ready';
 </script></body></html>

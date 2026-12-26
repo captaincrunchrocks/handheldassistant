@@ -6,7 +6,9 @@ The remote, keys and stand are unchanged.
 **Don't print v0.5 or older** (`archive_*`): the display's four screw posts weren't joined to the shell,
 the charger didn't fit, and there was no room for the ribbon joiner.
 
-![parts](previews/v0.6_parts.png)
+![both devices](previews/hero.png)
+![display, exploded](previews/display_exploded.png)
+![remote, exploded](previews/remote_exploded.png)
 
 | | v0.5 | v0.6 | |
 |---|---|---|---|
