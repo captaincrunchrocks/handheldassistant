@@ -1,7 +1,7 @@
 """Handheld Assistant hub: one service, two doors.
 
   /api/...            REST for the iPhone app (bearer token HUB_TOKEN)
-  /mcp/<secret>       MCP server: add it in claude.ai as a custom connector, so
+  /mcp                MCP server (bearer key HUB_MCP_SECRET): add it in claude.ai as a custom connector, so
                       Claude can read and change the same tasks, events and
                       meeting notes, and pin messages to the e-ink screen
 
@@ -10,9 +10,9 @@ Runs on the Raspberry Pi 4B (or any PC). Data lives in one SQLite file.
     pip install -r requirements.txt
     export HUB_TOKEN=... HUB_MCP_SECRET=... HUB_TZ=Area/City
     ant auth login   # or set ANTHROPIC_API_KEY
-    python app.py    # listens on 0.0.0.0:8787
+    python app.py    # listens on 127.0.0.1:8787 (HUB_BIND=0.0.0.0 for the whole network)
 
-See README.md for exposing it over HTTPS so claude.ai can reach it.
+install.sh does all of this on a Raspberry Pi, with a public HTTPS address. See README.md.
 """
 from __future__ import annotations
 
@@ -210,7 +210,7 @@ def deny() -> JSONResponse:
 
 @mcp.custom_route("/health", methods=["GET"])
 async def health(request: Request):
-    # connector: a public HTTPS host is configured, so claude.ai can reach /mcp/...
+    # connector: a public HTTPS host is configured, so claude.ai can reach /mcp
     return JSONResponse({"ok": True, "rev": store.rev(), "stt": stt.available(),
                          "connector": bool(PUBLIC_HOST)})
 
@@ -308,17 +308,32 @@ def _ingest(text: str, kind: str, started_at: str = "", ended_at: str = "") -> d
                        started_at=started_at, ended_at=ended_at)}
 
 
+class McpKey:
+    """Lets a request through to /mcp only with "Authorization: Bearer <HUB_MCP_SECRET>"."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp":
+            got = dict(scope["headers"]).get(b"authorization", b"")
+            if not hmac.compare_digest(got, b"Bearer " + MCP_SECRET.encode()):
+                return await JSONResponse({"error": "unauthorized"}, status_code=401,
+                                          headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
 def build_app():
     if not MCP_SECRET or len(MCP_SECRET) < 24:
         raise SystemExit("Set HUB_MCP_SECRET to a long random string (24+ characters)")
     hosts = ["127.0.0.1:*", "localhost:*"] + ([PUBLIC_HOST] if PUBLIC_HOST else [])
     app = mcp.streamable_http_app(
-        streamable_http_path=f"/mcp/{MCP_SECRET}",
+        streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
         transport_security=TransportSecuritySettings(allowed_hosts=hosts,
                                                      allowed_origins=["https://claude.ai"]),
     )
+    app.add_middleware(McpKey)
     app.add_middleware(CORSMiddleware, allow_origins=[WEB_ORIGIN],
                        allow_methods=["GET", "POST", "PATCH", "DELETE"],
                        allow_headers=["authorization", "content-type"])
@@ -329,4 +344,4 @@ if __name__ == "__main__":
     import uvicorn
     if not TOKEN:
         raise SystemExit("Set HUB_TOKEN (the iPhone app sends it as a bearer token)")
-    uvicorn.run(build_app(), host="0.0.0.0", port=int(os.environ.get("HUB_PORT", "8787")))
+    uvicorn.run(build_app(), host=os.environ.get("HUB_BIND", "127.0.0.1"), port=int(os.environ.get("HUB_PORT", "8787")))

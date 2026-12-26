@@ -159,7 +159,7 @@ Python, one process (`python app.py`, port 8787). Setup in `hub/README.md`.
   decisions, action_items}` and a one-line `reply` for the e-ink. A meeting's action
   items are stored as suggestions and become tasks only when accepted. Titles stay in the language
   spoken.
-- **MCP connector** at `/mcp/<HUB_MCP_SECRET>` (Streamable HTTP), 16 tools:
+- **MCP connector** at `/mcp` (Streamable HTTP, bearer key `HUB_MCP_SECRET`), 16 tools:
   - read: `list_tasks`, `list_events`, `list_meetings`, `get_meeting`, `search`,
     `get_screen`
   - write: `add_task`, `update_task`, `complete_task`, `add_event`,
@@ -170,8 +170,8 @@ Python, one process (`python app.py`, port 8787). Setup in `hub/README.md`.
   meeting?"* reads the hub, and *"pin 'leave by 4' to my screen"* shows on the
   e-ink at the next sync.
 - **Reaching it:** claude.ai connects from the internet, so the hub needs public
-  HTTPS (Cloudflare Tunnel or Tailscale Funnel). The secret path is a stopgap: put
-  OAuth in front before relying on it (open question 3).
+  HTTPS. `hub/install.sh` sets up Tailscale Funnel. Claude sends the key in a header, stored
+  in the connector as an "API key".
 
 ## 7. iPhone app (`app/`, draft)
 
@@ -191,8 +191,8 @@ SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
 1. Egyptian Arabic and mixed speech accuracy: Apple Speech vs faster-whisper,
    near and at 1–2 m. **Bench Stage 16.**
 2. Arabic on the e-ink: done in 0.5.0 (`text.h`); check it on the real panel.
-3. Connector security: public HTTPS + OAuth for the MCP endpoint, instead of a secret
-   path. Needed before the hub holds anything sensitive.
+3. Speech-to-text for the hub: faster-whisper has no 32-bit Raspberry Pi build, and turning text into
+   tasks needs a Claude Console account (paid API). Until then the hub shares tasks, events and pins only.
 4. iOS background: does a one-hour stream keep arriving with the phone locked? Test
    once the app runs on a phone.
 5. The remote's regulator: low-dropout or AMS1117? **Bench Stages 11 and 14.**

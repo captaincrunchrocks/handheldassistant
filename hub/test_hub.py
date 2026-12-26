@@ -1,9 +1,13 @@
-"""Offline smoke test: python test_hub.py (needs requirements.txt + httpx). Makes no Claude call."""
+"""Offline smoke test: python test_hub.py (needs requirements.txt). Makes no Claude call."""
 import os, sys, asyncio, tempfile
 os.environ.update(HUB_TOKEN="t0k", HUB_MCP_SECRET="s" * 30,
                   HUB_DB=os.path.join(tempfile.mkdtemp(), "t.db"), HUB_TZ="Africa/Cairo")
 sys.path.insert(0, ".")
-import httpx, app
+try:
+    import httpx
+except ImportError:
+    import httpx2 as httpx
+import app
 
 a = app.build_app()
 H = {"authorization": "Bearer t0k"}
@@ -36,7 +40,14 @@ async def main():
             tasks = (await c.get("/api/sync?since=0", headers=H)).json()["tasks"]
             check(any(t["id"] == tid and t["done"] for t in tasks), "PATCH done=true")
 
-            url = f"/mcp/{'s' * 30}"
+            url, KEY = "/mcp", "Bearer " + "s" * 30
+            ini = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}
+            for what, h in {"no key": {}, "a wrong key": {"authorization": "Bearer x"}, "the app's token": H}.items():
+                for u in (url, url + "/"):
+                    check((await c.post(u, headers={**MH, **h}, json=ini)).status_code in (401, 404), f"{u} refuses {what}")
+            check((await c.get("/api/sync", headers={"authorization": KEY})).status_code == 401, "REST refuses Claude's key")
+            MH["authorization"] = KEY
             r = await c.post(url, headers=MH, json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}})
             check(r.status_code == 200 and "result" in r.json(), "MCP initialize")

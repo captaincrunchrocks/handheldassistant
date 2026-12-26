@@ -6,7 +6,7 @@ your tasks, events, meeting notes and screen pins (SQLite), and opens two doors:
 | Door | Who uses it | What for |
 |---|---|---|
 | `/api/...` (REST, bearer token) | the iPhone app | send transcripts, sync tasks/events, fetch the display's Today screen |
-| `/mcp/<secret>` (MCP, Streamable HTTP) | Claude, as a **custom connector** | read and change the same data from any Claude chat, and pin notes to the e-ink screen |
+| `/mcp` (MCP, Streamable HTTP, bearer key) | Claude, as a **custom connector** | read and change the same data from any Claude chat, and pin notes to the e-ink screen |
 
 ```
  remote ──BLE──▶ EE04 display ──BLE──▶ iPhone app ──HTTPS──▶ hub (Pi)  ◀──MCP── Claude
@@ -42,55 +42,51 @@ become tasks only when accepted, with the app's *Add* button
 asking Claude (`accept_action_item`). `GET /health` also reports `connector: true` once
 `HUB_PUBLIC_HOST` is set; the app shows that on its Device tab.
 
-## Run it
+## Install on the Raspberry Pi
+
+On the Pi, as your normal user (32-bit or 64-bit Raspberry Pi OS):
 
 ```bash
-cd hub
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
-export HUB_TOKEN=$(python3 -c "import secrets;print(secrets.token_urlsafe(24))")
-export HUB_MCP_SECRET=$(python3 -c "import secrets;print(secrets.token_urlsafe(32))")
-export HUB_TZ=Africa/Cairo          # your time zone; dates are resolved in it
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-python app.py                       # http://0.0.0.0:8787 ; check /health
+git clone -b claude/ee04-restart https://github.com/captaincrunchrocks/handheldassistant.git ~/handheldassistant
+HUB_TZ=Africa/Cairo bash ~/handheldassistant/hub/install.sh
 ```
 
-Keep `HUB_TOKEN` and `HUB_MCP_SECRET` in a file only you can read (e.g. a systemd
-`EnvironmentFile` with mode 600), never in the repo.
+`install.sh` installs the hub as a service that starts with the Pi, makes two random keys, and gives the
+hub a public HTTPS address with [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel)
+(free account, no router changes). It ends by printing what to enter in the phone page and in Claude.
+Only the hub is shared, not the Pi's other pages. The Pi's name becomes part of a public address.
 
-Model: `extract.py` uses `claude-opus-5-6` with adaptive thinking, effort `medium`,
-structured JSON output and server-side refusal fallbacks (`fallbacks: "default"`).
-Claude Opus 5.6 needs your Claude Console organization to keep the standard 30-day
-data retention; under zero data retention set `HUB_MODEL=claude-opus-5-5`.
-Each call is one transcript plus a short list of open tasks, so cost per clip is small;
-a one-hour meeting transcript is roughly 10k words, still a single call.
+- **Phone page** (Bluefy): Device → Hub → the address and token.
+- **Claude**: [Connectors](https://claude.ai/customize/connectors) → Add custom connector → `https://<address>/mcp`,
+  sign-in method **API key**, sent as **Authorization: Bearer**.
 
-## Making it reachable by Claude
+| To | Run on the Pi |
+|---|---|
+| Update, or see the keys again | `git -C ~/handheldassistant pull && bash ~/handheldassistant/hub/install.sh` |
+| Read the log | `sudo journalctl -u handheld-hub -n 50` |
+| Back up the data | `sudo cp /var/lib/handheld-hub/hub.db ~/hub-backup.db` with the service stopped |
+| Take it off the internet | `sudo tailscale funnel --https=443 off` |
+| Make new keys | delete the `HUB_TOKEN` and `HUB_MCP_SECRET` lines in `/etc/handheld-hub.env`, then run the installer |
 
-claude.ai calls a custom connector **from Anthropic's servers**, so the hub needs a
-public **HTTPS** address — a Pi on your home Wi-Fi is not reachable as-is. Options:
+**Security.** `/api` needs `HUB_TOKEN` and `/mcp` needs `HUB_MCP_SECRET`, both as `Authorization: Bearer`. Anyone who
+has a key can read and change your lists, so keep them out of the repo and out of screenshots. The service runs as
+its own user and can write only its database.
 
-1. **Cloudflare Tunnel** (free, no port forwarding): `cloudflared tunnel` to
-   `http://localhost:8787`, giving `https://hub.<your-domain>`.
-2. **Tailscale Funnel**: publishes the Pi at `https://<pi>.<tailnet>.ts.net`.
-3. A small cloud VM running the same code.
+On a PC, for development: `pip install -r requirements.txt`, set `HUB_TOKEN` and `HUB_MCP_SECRET`, `python app.py`.
 
-Then set `HUB_PUBLIC_HOST=hub.<your-domain>` (DNS-rebinding protection only accepts
-that host), restart, and in claude.ai go to **Settings → Connectors → Add custom
-connector** and paste `https://hub.<your-domain>/mcp/<HUB_MCP_SECRET>`.
+## Turning speech into tasks (optional, paid)
 
-**Security, read this.** This draft protects the MCP door only with the unguessable
-path (a "capability URL"). Anyone who gets that URL can read and change your lists.
-That is acceptable for a personal bench draft, not for long-term use. Before relying
-on it, add OAuth (the MCP SDK's `auth=` / `token_verifier=` options on `MCPServer`)
-or put the tunnel behind an access policy that still lets Anthropic's connector
-reach it. Rotate the secret if it leaks. The REST door uses `HUB_TOKEN`.
+`extract.py` calls the Claude API, which needs a Claude Console account; a claude.ai plan doesn't include it. Without
+one, tasks, events and pins still work from the phone and from Claude. It uses `claude-opus-5-6` with adaptive
+thinking, effort `medium`, structured output and server-side refusal fallbacks. That model needs the standard 30-day
+data retention; under zero data retention set `HUB_MODEL=claude-opus-5-5`. Put `ANTHROPIC_API_KEY=...` in
+`/etc/handheld-hub.env`; the installer keeps it.
 
 ## Speech-to-text
 
 The phone can transcribe on the device and send text (preferred), or send a WAV to
 `/api/audio` and let the hub transcribe with faster-whisper (`stt.py`, optional
-install). **Egyptian Arabic accuracy is not proven for either path** — bench
+install; it has no build for 32-bit Raspberry Pi OS). **Egyptian Arabic accuracy is not proven for either path** — bench
 Stage 16 records 10 real clips (English, Arabic, mixed) and compares them before the
 app commits to one.
 
@@ -98,6 +94,7 @@ app commits to one.
 
 | File | |
 |---|---|
+| `install.sh` | installs or updates it on a Raspberry Pi |
 | `app.py` | REST routes + MCP tools, one Starlette app |
 | `store.py` | SQLite schema, revision-numbered sync, queries |
 | `extract.py` | Claude API call: transcript → tasks / events / meeting notes |
