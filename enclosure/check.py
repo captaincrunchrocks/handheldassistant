@@ -21,6 +21,9 @@ for d in P:
         v = trimesh.boolean.intersection([M[d, a], M[d, b]], engine="manifold")
         if not v.is_empty and v.volume > 0.05:
             bad += 1; print(f"BAD  {d}: {a} and {b} overlap by {v.volume:.1f} mm3 at {v.bounds.round(1).tolist()}")
+# Not a mirror image: from the back (component side, USB at the top) the EE04's controls are on the left, i.e. at low X
+b, sh = M["display", "p_board"], M["display", "shell"]; left = b.bounds.mean(0)[0] < sh.bounds.mean(0)[0]
+bad += not left; print(f"{'ok  ' if left else 'BAD '} display: board side matches Seeed's file")
 # Can each rigid part be lowered into place past the parts already there? (x shift allowed where it goes in at an angle)
 ORDER = {"display": [("p_panel", ["shell"], 0), ("tray", ["shell", "p_panel"], 0), ("p_board", ["shell", "tray", "keys"], 0), ("p_cell", ["shell", "tray", "p_board"], 0), ("back", ["shell", "tray", "keys", "p_board", "p_cell"], 0)],
          "remote": [("p_slide", ["tub"], None), ("p_cell", ["tub"], 1.4), ("deck", ["tub", "p_cell", "p_tp", "p_slide"], 0), ("p_board", ["tub", "deck"], 1.4)]}

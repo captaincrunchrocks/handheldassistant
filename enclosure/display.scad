@@ -3,7 +3,10 @@
 // Sizes: [K] Seeed's KiCad file, [D] datasheet, [P] measured from photos on a 10 mm grid,
 // [E] estimate, no photo shows it: check before printing.
 //
-// X right and Y up in front view, Z into the case (0 = front face). Inside corner is at (wl, wb).
+// The modules below are drawn with X right and Y up in FRONT view and Z into the case (0 = front
+// face). That is a left-handed system, so everything is mirrored once on output (see the end):
+// the real board has USB and buttons on its LEFT edge seen from its component side, USB at the top.
+// Inside corner is at (wl, wb).
 // Order from the front: shell, panel, 0.5 foam, tray (carries cell and board), back cover.
 // part = "assembly" | "shell" | "tray" | "back" | "key" | "stand" | "test" | "p_panel" | "p_board" | "p_cell" | "p_ribbon"
 part = "assembly";
@@ -117,9 +120,11 @@ module p_ribbon() in() {               // panel tail folded round the tray's edg
   translate([c + tail_x - 7, -1.6, zp + 0.4]) cube([14, 1.2, zc - zp + 0.4]); translate([c + tail_x - 7, -1.6, zc + 0.1]) cube([14, 20, 0.3]);
   translate([c + tail_x - 8.7, 18, zc + 0.1]) cube([17.4, 9, 3.4]);
 }
+translate([W, 0, 0]) mirror([1, 0, 0]) {
 if (part == "assembly") { color("#222") { shell(); keys(); } color("#555") tray(); color("#333") %back(); p_panel(); color("green") p_board(); color("gold") p_cell(); p_ribbon(); }
 else if (part == "shell") shell(); else if (part == "tray") tray(); else if (part == "back") back();
 else if (part == "key") key(); else if (part == "keys") keys(); else if (part == "stand") stand();
 else if (part == "test") intersection() { shell(); translate([W - 11, 0, 0]) cube([20, H, D]); }      // the wall with all the holes
 else if (part == "p_panel") p_panel(); else if (part == "p_board") p_board(); else if (part == "p_cell") p_cell(); else if (part == "p_ribbon") p_ribbon();
+}
 echo(size = [W, H, D]);

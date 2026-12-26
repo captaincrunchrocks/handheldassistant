@@ -1,6 +1,8 @@
-# Cases v0.6: display and remote (black PLA)
+# Cases v0.6.1: display and remote (black PLA)
 
 Redrawn around the real parts, measured from photos on a 10 mm cutting-mat grid. Not printed yet.
+**v0.6.1 replaces the display shell, tray and back of v0.6, which were a mirror image of the real board.**
+The remote, keys and stand are unchanged.
 **Don't print v0.5 or older** (`archive_*`): the display's four screw posts weren't joined to the shell,
 the charger didn't fit, and there was no room for the ribbon joiner.
 
