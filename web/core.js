@@ -86,6 +86,11 @@ export const minuteISO = (d = new Date()) => `${dayISO(d)}T${p2(d.getHours())}:$
 export const sortTasks = l => l.filter(t => !t.done).sort((a, b) =>
   (b.priority === 2) - (a.priority === 2) || (a.due || '~').localeCompare(b.due || '~'));
 
+export function dueLabel(s, now = new Date()) {
+  const d = s.slice(0, 10), t = s.length > 10 ? ' ' + s.slice(11, 16) : '', day = dayISO(now);
+  if (d < day) return 'Late';
+  return (d === day ? 'Today' : new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')) + t;
+}
 // What the display draws (firmware/display/calendar.h, parse()). A week of events, so it can
 // go on by itself when the phone is away. The first line is the clock.
 export function screenText(tasks, events, pin, now = new Date()) {
@@ -95,7 +100,7 @@ export function screenText(tasks, events, pin, now = new Date()) {
   for (const e of events.filter(e => e.start.slice(0, 10) <= end && (e.end || e.start).slice(0, 10) >= from).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 60))
     l.push(`V ${e.start.slice(0, 16)} ${(e.end || '-').slice(0, 16)} ${one(e.title)}`);
   l.push('M ' + open.length);
-  for (const t of open.slice(0, 16)) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}`);
+  for (const t of open.slice(0, 36)) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}${t.due ? '\t' + dueLabel(t.due, now) : ''}`);
   return l.join('\n');
 }
 export function screenChunks(text, size = 176) {

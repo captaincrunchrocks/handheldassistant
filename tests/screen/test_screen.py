@@ -25,8 +25,9 @@ for _ in range(4000):
         n += 1
         if n < 4: print("DIFF", s, "\n ", ours(s), "\n ", ref(s))
 print("Arabic joining and order:", len(cases) - len(bad), "of", len(cases), "phrases,", 4000 - n, "of 4000 random mixes match")
-def show(name, doc, text="Hold the remote button to talk", sub=None, flags=3):
-    o = L.screen(doc.encode(), text.encode(), sub and sub.encode(), flags)
+NX = ctypes.c_int()
+def show(name, doc, text="Hold the remote button to talk", sub=None, flags=3, at=-1):
+    o = L.screen(doc.encode(), text.encode(), sub and sub.encode(), flags, at, ctypes.byref(NX))
     im = Image.frombytes("L", (648, 480), bytes(255 * v for v in L.pixels()[:648 * 480])); im.save(f"{out}/{name}.png")
     print(name, "ok" if not o else f"FAIL {o} pixels off the screen"); return o
 D = "2026-12-2"
@@ -35,9 +36,12 @@ busy = "\n".join(["N 2026-12-27T08:10", "P متنساش عينات العميل 
   f"V {D}7T14:00 {D}7T15:00 Dentist", f"V {D}7T16:00 {D}7T18:30 مراجعة الكتالوج مع فريق التصميم والطباعة", f"V {D}7T20:45 {D}7T22:00 عشاء",
   f"V {D}8 - إجازة رسمية", f"V {D}8T07:30 {D}8T08:15 Gym", f"V {D}8T13:00 {D}8T13:30 غداء", f"V {D}8T13:30 {D}8T14:00 Bank transfer", f"V {D}8T21:30 - Late call US",
   f"V {D}9T09:30 {D}9T11:00 زيارة المصنع", f"V {D}9T12:00 {D}9T13:00 A", f"V {D}9T12:00 {D}9T13:00 B", f"V {D}9T12:15 {D}9T13:00 C", f"V {D}9T17:00 {D}9T18:00 Supplier call",
-  "M 14", "T ! Send the price list", "T اطبع خمسين كتالوج للمعرض", "T Call the landlord about the lease renewal before Thursday", "T ادفع فاتورة الكهرباء", "T Order PLA",
-  "T ! راجع عقد Ahmed قبل التوقيع", "T Book flights", "T احجز ميعاد الدكتور", "T Update the website", "T Buy milk", "T Backup photos"])
+  "M 14", "T ! Send the price list\tToday", "T اطبع خمسين كتالوج للمعرض\tTomorrow", "T Call the landlord about the lease renewal before Thursday, and ask for a copy\tWed 30 Dec", "T ادفع فاتورة الكهرباء", "T Order PLA",
+  "T ! راجع عقد Ahmed قبل التوقيع", "T Book flights", "T احجز ميعاد الدكتور", "T Update the website", "T Buy milk", "T Backup photos", "T اتصل بـ Karim", "T Renew domain", "T Clean printer"])
 f = show("busy", busy)
+f += show("tasks", busy, at=0); at, seen = NX.value, [0]
+while at: seen.append(at); f += show(f"tasks{len(seen)}", busy, at=at); at = NX.value
+print("task pages start at", seen); f += seen != sorted(set(seen)) or len(seen) < 2
 f += show("quiet", f"N 2026-12-26T15:00\nV {D}6T16:00 {D}6T17:00 Supplier call\nM 1\nT اطبع خمسين كتالوج")
 f += show("empty", "N 2026-12-26T15:00\nM 0", "REC 02:10", None, 7)
 f += show("update", busy, "Press KEY1 to install", "Update to 0.5.0 is ready")
@@ -45,6 +49,6 @@ f += show("old-sender", "D Sat 26 Dec\nP Dentist 4pm\nE 10:30  Supplier call\nT 
 for i in range(3000):                               # broken input must not crash or draw outside
     d = bytearray(busy.encode())
     for _ in range(random.randint(1, 30)): d[random.randrange(len(d))] = random.randrange(1, 256)
-    L.screen(bytes(d), b"x", None, 3)
+    L.screen(bytes(d), b"x", None, 3, random.choice([-1, 0, 3]), ctypes.byref(NX))
 print("3000 damaged messages drawn without a crash")
 sys.exit(bool(bad or n or f))

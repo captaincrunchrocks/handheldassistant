@@ -1,11 +1,11 @@
 // Draws what the display shows, with the same measurements as firmware/display/calendar.h.
 // The phone's own fonts are used, so line breaks can differ a little from the real screen.
-const W = 648, H = 480, SY = 438, D0 = 540, D1 = 1260, GUT = 42, COL = 143, CW = GUT + 3 * COL;
+const W = 648, H = 480, SY = 438, D0 = 540, D1 = 1260, GUT = 42, COL = 202, CW = GUT + 3 * COL;
 const mins = s => Date.UTC(+s.slice(0, 4), s.slice(5, 7) - 1, +s.slice(8, 10), +s.slice(11, 13) || 0, +s.slice(14, 16) || 0) / 60000;
 const h12 = (m, x) => { m %= 1440; const h = Math.floor(m / 60) % 12 || 12; return h + (m % 60 ? ':' + String(m % 60).padStart(2, '0') : '') + (x ? m < 720 ? 'am' : 'pm' : ''); };
 const F = { s: '12px Arial,sans-serif', b: 'bold 14px Arial,sans-serif', t: 'bold 11px Arial,sans-serif', l: 'bold 21px Arial,sans-serif' };
 
-export function preview(cv, text, strip) {
+export function preview(cv, text, strip, page = 0) {
   const g = cv.getContext('2d'), k = cv.width / W, BK = '#17181a', WH = '#e6e5dd';
   g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = 'middle';
   const box = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
@@ -25,20 +25,27 @@ export function preview(cv, text, strip) {
   box(0, 0, W, H, WH);
   const d = { ev: [], tasks: [], pin: '', open: 0, now: 0 };
   for (const l of text.split('\n')) { const v = l.slice(2);
-    if (l[0] === 'N') d.now = mins(v); else if (l[0] === 'P') d.pin = v; else if (l[0] === 'M') d.open = +v; else if (l[0] === 'T') d.tasks.push(v);
+    if (l[0] === 'N') d.now = mins(v); else if (l[0] === 'P') d.pin = v; else if (l[0] === 'M') d.open = +v; else if (l[0] === 'T') d.tasks.push(v.split('\t'));
     else if (l[0] === 'V') { const [a, b] = v.split(' '), all = a.length < 11, s = mins(a); d.ev.push({ s, all, e: b === '-' ? s + (all ? 1440 : 60) : mins(b) + (all ? 1440 : 0), t: v.slice(a.length + b.length + 2) }); } }
   let y0 = 0;
   if (d.pin) { box(0, 0, W, 28, BK); put('l', 10, 1, W - 20, 1, d.pin, WH); y0 = 30; }
-  const tx = CW + 10, tw = W - tx - 6; let ty = y0 + 30, shown = 0;
-  put('b', tx, y0 + 3, tw, 1, 'Tasks  ' + d.open); box(tx, y0 + 23, tw, 2, BK); box(CW + 2, y0, 1, SY - y0, BK);
-  g.strokeStyle = BK; g.lineWidth = 1;
-  for (let t of d.tasks) { const hi = t.startsWith('! '); if (hi) t = t.slice(2);
-    const h = lines('b', t, tw - 18, 2).length * 18; if (ty + h > SY - (shown + 1 < d.open ? 20 : 2)) break;
-    const r = rtlOf(t), bx = r ? tx + tw - 12 : tx; g.strokeRect(bx + .5, ty + 3.5, 11, 11); if (hi) box(bx + 3, ty + 6, 6, 6, BK);
-    put('b', r ? tx : tx + 18, ty, tw - 18, 2, t); ty += h + 6; shown++; }
-  if (!d.open) put('s', tx, ty, tw, 1, 'Nothing to do');
-  if (shown < d.open) put('s', tx, SY - 18, tw, 1, `+ ${d.open - shown} more`);
-  const day = Math.floor(d.now / 1440), up = [[], [], []], low = [[], [], []], on = [[], [], []];
+  function tasks() {
+    let y = y0 + 5, i = 0;
+    put('l', 12, y, 300, 1, 'Tasks  ' + d.open); put('b', 330, y + 5, W - 342, 1, nameOf(0), BK, 1); box(12, y + 28, W - 24, 2, BK); y += 37;
+    for (let [t, due] of d.tasks) {
+      const hi = t.startsWith('! '); if (hi) t = t.slice(2);
+      g.font = F.b; const dw = due ? g.measureText(due).width + 14 : 0, w = W - 52 - dw, h = lines('l', t, w, 2).length * 25;
+      if (y + h > SY - (i + 1 < d.open ? 19 : 2)) break;
+      const r = rtlOf(t), bx = r ? W - 29 : 12; g.strokeStyle = BK; g.lineWidth = 2; g.strokeRect(bx + 1, y + 5, 15, 15); if (hi) box(bx + 4, y + 8, 9, 9, BK);
+      put('l', r ? 12 + dw : 40, y, w, 2, t); if (due) put('b', r ? 12 : W - 12 - dw, y + 4, dw, 1, due, BK, !r); y += h + 7; i++;
+    }
+    if (!d.open) put('l', 12, y, W - 24, 1, 'Nothing to do');
+    if (i < d.open) put('s', 12, SY - 18, W - 24, 1, `+ ${d.open - i} more: press KEY2`);
+  }
+  const day = Math.floor(d.now / 1440), nameOf = i => new Date((day + i) * 864e5).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
+  if (page) tasks(); else calendar();
+  function calendar() {
+  const up = [[], [], []], low = [[], [], []], on = [[], [], []];
   d.ev.sort((a, b) => a.s - b.s);
   for (let i = 0; i < 3; i++) { const z = (day + i) * 1440;
     for (const e of d.ev) { if (e.s >= z + 1440 || Math.max(e.e, e.s + 1) <= z) continue; let s = e.s - z, t = e.e - z;
@@ -51,7 +58,7 @@ export function preview(cv, text, strip) {
   const gy = y0 + 25 + nA * 18 + (nA ? 2 : 0), gb = SY - 4 - nB * 18, Y = m => gy + Math.floor((m - D0) * (gb - gy) / (D1 - D0));
   for (let m = D0; m <= D1; m += 60) { if (m < D1) put('s', 0, Y(m) - (m === D0 ? 1 : 7), GUT - 4, 1, h12(m, 1), BK, 1);
     if (m === D0 || m === D1) box(GUT, Y(m), CW - GUT, 1, BK); else for (let x = GUT; x < CW; x += 4) box(x, Y(m), 1, 1, BK); }
-  for (let i = 0; i < 3; i++) { const x = GUT + i * COL, dt = new Date((day + i) * 864e5), name = dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
+  for (let i = 0; i < 3; i++) { const x = GUT + i * COL, name = nameOf(i);
     if (!i) box(x, y0, COL, 24, BK); else box(x, y0, 1, SY - 4 - y0, BK);
     g.font = F.b; put('b', x + (COL - g.measureText(name).width) / 2, y0 + 3, COL, 1, name, i ? BK : WH);
     const rows = (v, y, n) => v.slice(0, n).forEach((e, j) => { let w = COL - 8, o = 0; if (j + 1 === n && v.length > n) { put('s', x + 4, y + j * 18 + 1, w, 1, '+' + (v.length - n), BK, 1); w -= 22; }
@@ -63,7 +70,9 @@ export function preview(cv, text, strip) {
       const n = Math.max(1, Math.floor((eh - 1) / 18));
       if (n > 1 && g.measureText(t).width <= iw) { put('s', ix, ey + 1, iw, 1, t); put('b', ix, ey + 16, iw, n - 1, q.ev.t); }
       else { const f = eh < 18 ? 't' : 'b', o = (eh - (eh < 18 ? 13 : 18)) / 2; t = h12(q.ev.s); g.font = F[eh < 18 ? 't' : 's']; let sw = g.measureText(t).width + 5; if (iw - sw < 40) sw = 0; else put(eh < 18 ? 't' : 's', ix, ey + o, sw, 1, t); put(f, ix + sw, ey + o, iw - sw, 1, q.ev.t); } } }
+  }
   const bg = strip.rec ? BK : WH, ink = strip.rec ? WH : BK;
   box(0, SY, W, H - SY, bg); box(0, SY, W, 2, BK); put('l', 12, SY + 9, 440, 1, strip.text, ink);
-  put('s', 460, SY + 6, W - 472, 1, strip.remote ? 'Remote linked' : 'Remote not found', ink, 1); put('s', 460, SY + 22, W - 472, 1, strip.phone ? 'Phone linked' : 'Phone not linked', ink, 1);
+  if (!strip.rec) put('s', 384, SY + 14, 150, 1, page ? 'KEY2: calendar' : `KEY2: tasks (${d.open})`);
+  put('s', 530, SY + 6, W - 542, 1, strip.remote ? 'Remote linked' : 'Remote not found', ink, 1); put('s', 530, SY + 22, W - 542, 1, strip.phone ? 'Phone linked' : 'Phone not linked', ink, 1);
 }

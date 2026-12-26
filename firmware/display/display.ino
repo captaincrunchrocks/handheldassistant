@@ -11,7 +11,8 @@
 // parse() in calendar.h. The phone sends a week, so the display moves on by itself at midnight.
 //
 // The bottom strip shows the links and "Listening..." or "REC mm:ss". KEY0 on the EE04
-// (marked KEY1) starts / stops a meeting through the remote.
+// (marked KEY1) starts / stops a meeting through the remote. KEY1 (marked KEY2), or "page 0" /
+// "page 1" from the phone, changes between the calendar and the tasks.
 //
 // Needs: core 3.x, board XIAO_ESP32S3_PLUS, PSRAM = OPI, Partition Scheme
 // "16M Flash (3MB APP/9.9MB FATFS)", GxEPD2 library.
@@ -44,7 +45,8 @@
 #define EPD_SCK  7
 #define EPD_MOSI 9
 #define EPD_PWR  43
-#define KEY0     2
+#define KEY0     2       // marked KEY1: start / stop a meeting, install an update
+#define KEY1     3       // marked KEY2: next page
 
 #if PANEL == 6
 GxEPD2_BW<GxEPD2_583_GDEQ0583T31, GxEPD2_583_GDEQ0583T31::HEIGHT> display(GxEPD2_583_GDEQ0583T31(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
@@ -84,6 +86,9 @@ BLEClient *rClient = nullptr;
 BLERemoteCharacteristic *rCtrl = nullptr;
 BLEAdvertisedDevice *found = nullptr;
 BLECharacteristic *audioCh, *statusCh;
+volatile int pageCmd = 0;
+volatile bool keyPage = false;         // set by an interrupt: loop() can be busy for seconds
+void IRAM_ATTR onPageKey() { static uint32_t last = 0; if (millis() - last > 300) keyPage = true; last = millis(); }
 volatile int pendingPhoneCmd = 0;      // 1 start, 2 stop
 
 // what the screen should show
@@ -193,6 +198,9 @@ class CtrlCB : public BLECharacteristicCallbacks {
     String v = c->getValue();
     if (v == "start") pendingPhoneCmd = 1;
     else if (v == "stop") pendingPhoneCmd = 2;
+    else if (v == "page") pageCmd = 3;             // asks which page is showing
+    else if (v == "page 0") pageCmd = 1;
+    else if (v == "page 1") pageCmd = 2;
   }
 };
 
@@ -204,7 +212,7 @@ class ScreenCB : public BLECharacteristicCallbacks {
     String part = v.substring(1);
     xSemaphoreTake(screenLock, portMAX_DELAY);
     if (flag & 1) screenBuf = "";
-    if (screenBuf.length() < 12000) screenBuf += part;
+    if (screenBuf.length() < 24000) screenBuf += part;
     if (flag & 2) { screenText = screenBuf; screenDirty = true; }
     xSemaphoreGive(screenLock);
   }
@@ -261,33 +269,50 @@ bool panelOn = false;
 int32_t nowMin() { return doc.now < 0 ? -1 : doc.now + (int32_t)((esp_timer_get_time() - clockAt) / 60000000); }
 int32_t today() { return doc.now < 0 ? 0 : nowMin() / 1440; }
 
-void paint(int x, int y, int w, int h, const Strip &s) {     // redraws one part of the screen
-  if (h == H) display.setFullWindow(); else display.setPartialWindow(x, y, w, h);
+// Page: -1 = calendar, else the number of the first task shown. nextTask: where the page after starts.
+int pageAt = -1, nextTask = 0;
+
+void paint(int x, int y, int w, int h, const Strip &s, bool full = false) {     // redraws one part
+  if (full) display.setFullWindow(); else display.setPartialWindow(x, y, w, h);
   display.firstPage();
   do {
-    if (y < STRIP_Y) drawCalendar(display, doc, today(), GxEPD_BLACK, GxEPD_WHITE);
+    if (y < STRIP_Y) {
+      if (pageAt < 0) drawCalendar(display, doc, today(), GxEPD_BLACK, GxEPD_WHITE);
+      else drawTasks(display, doc, today(), pageAt, GxEPD_BLACK, GxEPD_WHITE);
+    }
     drawStrip(display, s, GxEPD_BLACK, GxEPD_WHITE);
   } while (display.nextPage());
   panelOn = true;
 }
 Strip strip() {
-  static char t[24];
+  static char t[24], hint[32];
   if (ui == UI_MEETING) {
     uint32_t s = (millis() - uiSince) / 1000;
     snprintf(t, sizeof(t), "REC  %02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
-    return {t, nullptr, remoteUp, phoneUp, true};
+    return {t, nullptr, nullptr, remoteUp, phoneUp, true};
   }
-  return {ui == UI_PTT ? "Listening..." : "Hold the remote button to talk", nullptr, remoteUp, phoneUp, ui == UI_PTT};
+  int n = std::max(doc.open, (int)doc.tasks.size());
+  if (pageAt < 0) snprintf(hint, sizeof(hint), "KEY2: tasks (%d)", n);
+  else strcpy(hint, nextTask ? "KEY2: more tasks" : "KEY2: calendar");
+  return {ui == UI_PTT ? "Listening..." : "Hold the remote button to talk", nullptr, hint, remoteUp, phoneUp, ui == UI_PTT};
 }
 void drawStatus() { paint(0, STRIP_Y, W, H - STRIP_Y, strip()); }
 void drawTimer() { paint(0, STRIP_Y, 240, H - STRIP_Y, strip()); }     // just "REC mm:ss"
-void drawUpdate(const char *a, const char *b) { paint(0, STRIP_Y, W, H - STRIP_Y, {a, b, remoteUp, phoneUp, false}); }
-// Partial redraws leave faint marks, so every 8th one, and each new day, is a full refresh.
+void drawUpdate(const char *a, const char *b) { paint(0, STRIP_Y, W, H - STRIP_Y, {a, b, nullptr, remoteUp, phoneUp, false}); }
+void drawPage();
 void drawToday() {
+  if (pageAt > 0) pageAt = 0;                        // the list changed: start at its top again
+  drawPage();
+}
+// Partial redraws leave faint marks, so every 8th one, and each new day, is a full refresh.
+void drawPage() {
+  struct Dry { void drawPixel(int, int, int) {} void fillRect(int, int, int, int, int) {} void drawRect(int, int, int, int, int) {} } dry;
+  nextTask = pageAt < 0 ? 0 : drawTasks(dry, doc, 0, pageAt, 0, 1);      // the strip's hint depends on it
   static int n = 0;
   bool full = ui == UI_IDLE && (dayShown != today() || ++n >= 8);
   dayShown = today();
-  if (full) { n = 0; paint(0, 0, W, H, strip()); } else paint(0, 0, W, STRIP_Y, strip());
+  if (full) n = 0;
+  paint(0, 0, W, H, strip(), full);
 }
 
 // Passes the checked image on to the remote. Blocks until the remote is done or fails.
@@ -401,6 +426,8 @@ void setup() {
   while (!Serial && millis() - t0 < 3000) delay(10);
   hangGuard();
   pinMode(KEY0, INPUT_PULLUP);
+  pinMode(KEY1, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(KEY1), onPageKey, FALLING);
 
   ring = (uint8_t *)ps_malloc(SLOTS * PKT);
   if (!ring) { Serial.println("FAIL: no PSRAM (enable OPI PSRAM)"); while (1) delay(1000); }
@@ -412,7 +439,7 @@ void setup() {
   SPI.begin(EPD_SCK, -1, EPD_MOSI, EPD_CS);
   display.init(115200, true, 2, false);
   display.setRotation(0);
-  paint(0, 0, W, H, {"Desk assistant " FW_VERSION, "Waiting for the phone. Open the page in Bluefy.", false, false, false});
+  paint(0, 0, W, H, {"Desk assistant " FW_VERSION, "Waiting for the phone. Open the page in Bluefy.", nullptr, false, false, false}, true);
 
   BLEDevice::init("HA-Meeting");
   BLEDevice::setMTU(247);
@@ -512,7 +539,18 @@ void loop() {
     Serial.printf("Screen updated (%u bytes, %u events, %u tasks)\n", in.length(), (unsigned)doc.ev.size(), (unsigned)doc.tasks.size());
   } else if (doc.now >= 0 && ui == UI_IDLE && dayShown != today()) drawToday();
 
-  // 5c. a panel left powered between refreshes wears out sooner
+  // 5c. change page: the key goes through calendar, tasks, more tasks; the phone picks one
+  int pc = pageCmd; pageCmd = 0;
+  if (keyPage || pc) {
+    int before = pageAt;
+    if (keyPage) pageAt = pageAt < 0 ? 0 : nextTask ? nextTask : -1;
+    else if (pc < 3) pageAt = pc == 1 ? -1 : 0;
+    keyPage = false;
+    if (pageAt != before) { uiDirty = false; drawPage(); }
+    toPhone(pageAt < 0 ? "page 0" : "page 1");
+  }
+
+  // 5d. a panel left powered between refreshes wears out sooner
   static uint32_t quiet = 0;
   if (ui != UI_IDLE || uiDirty || screenDirty || !panelOn) quiet = millis();
   else if (millis() - quiet > 3000) { display.powerOff(); panelOn = false; }

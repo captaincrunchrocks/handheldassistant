@@ -114,7 +114,7 @@ const pinText = () => hubOn() ? remoteData.screen?.pin?.text || '' : local.pin;
 const doc = () => screenText(data().tasks, data().events, pinText());
 
 // ---------- Bluetooth ----------
-let device = null, ch = {}, state = 'off', wanted = false, fw = {}, remoteSeen = 0, shown = null, sender = null;
+let device = null, ch = {}, state = 'off', wanted = false, fw = {}, remoteSeen = 0, page = 0, shown = null, sender = null;
 let chain = Promise.resolve();
 // One write at a time: browsers refuse overlapping ones.
 const write = (c, b) => { const p = chain.then(() => (c.writeValueWithResponse || c.writeValue).call(c, b)); chain = p.catch(() => {}); return p; };
@@ -158,6 +158,7 @@ async function link() {
       state = 'on'; shown = null;
       log('Connected');
       await readFw(); awake(); push();
+      if (paged()) write(ch.ctrl, enc('page')).catch(() => {});
     } catch (e) {
       log('Connect: ' + why(e)); state = 'off';
       try { device.gatt.disconnect(); } catch {}
@@ -179,6 +180,7 @@ function drop() {
   gone();
 }
 function status(t) {
+  if (t.startsWith('page ')) { page = +t.slice(5); return render(); }
   remoteSeen = Date.now();
   if (!/^(idle|rec|ptt) /.test(t)) log(t);
   rec.status(t); render();
@@ -188,6 +190,7 @@ async function readFw() {
   if (!ch.otaInfo) return;
   try { for (const p of text(await ch.otaInfo.readValue()).split(';')) { const [n, v] = p.split(' '); if (v) fw[n] = v; } } catch (e) { log('Version: ' + why(e)); }
 }
+const paged = () => state === 'on' && !!ch.ctrl && Object.entries(fw).some(([n, v]) => n !== 'remote' && !/^0\.[0-4]\.|^0\.5\.0$/.test(v));
 async function command(s) {
   if (state !== 'on' || !ch.ctrl) return toast('Connect the display first');
   try { await write(ch.ctrl, enc(s)); } catch (e) { toast('The display did not answer: ' + why(e)); }
@@ -327,10 +330,11 @@ async function submit(k) {
   }
 }
 function renderEink() {
+  for (const b of $('pages').children) { b.className = +b.dataset.p === page ? 'main' : ''; b.setAttribute('aria-pressed', +b.dataset.p === page); }
   if (view !== 'device') return;
   const r = rec.recording, strip = { text: r ? r.kind === 'ptt' ? 'Listening...' : 'REC  ' + mmss((Date.now() - r.start) / 1000) : 'Hold the remote button to talk', rec: !!r, remote: Date.now() - remoteSeen < 6000, phone: state === 'on' };
-  const t = doc(), key = t + JSON.stringify(strip);
-  if (key !== renderEink.key) { renderEink.key = key; preview($('eink'), t, strip); }
+  const t = doc(), key = t + JSON.stringify(strip) + page;
+  if (key !== renderEink.key) { renderEink.key = key; preview($('eink'), t, strip, page); }
 }
 function renderFw() {
   const k = Object.keys(fw), out = [];
@@ -396,6 +400,7 @@ function toast(s, act, f) {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { view = b.dataset.v; render(); renderClips(); document.querySelector('main').scrollTop = 0; });
 document.querySelectorAll('.link').forEach(b => b.onclick = () => { if (state === 'off') connect(); else { view = 'device'; render(); } });
 $('connect').onclick = () => { if (state === 'off') connect(); else { wanted = false; drop(); state = 'off'; render(); } };
+for (const b of $('pages').children) b.onclick = () => { page = +b.dataset.p; render(); if (paged()) command('page ' + page); };
 $('recstop').onclick = () => command('stop');
 $('meet').onclick = () => command(rec.recording?.kind === 'meeting' ? 'stop' : 'start');
 $('add').onsubmit = e => { e.preventDefault(); submit(editing?.k || 'tasks'); };

@@ -32,7 +32,9 @@ Move both boards to chargers, away from the PC. Open the page in Bluefy, **Conne
 - [ ] Device → Software updates shows a version for **both** Display and Remote
 - [ ] An event today at 10:00–11:00 shows in the first column
 - [ ] An event tomorrow with an Arabic title: letters joined, reading right to left
-- [ ] An Arabic task shows at the right edge of the task list, with its box on the right
+- [ ] KEY2 on the display changes between the calendar and the tasks, and so do the two buttons under
+      the preview on the phone
+- [ ] An Arabic task starts at the right edge, with its box on the right
 - [ ] Hold the remote's button and speak: a voice note arrives and plays, first word included
 - [ ] Tap the remote: a 2-minute meeting arrives and plays
 - [ ] Unplug the display and plug it in again: the phone reconnects and the calendar returns
@@ -63,7 +65,7 @@ The most important part. Stay on the page with the screen on.
 
 ## E. Into the cases
 
-- [ ] KEY1 on the display can still be pressed. Every display update needs it.
+- [ ] KEY1 and KEY2 on the display can still be pressed. Every display update needs KEY1.
 - [ ] The display's USB-C, BOOT and RESET can be reached, at least by opening the case. That is the way
       back if everything else fails.
 - [ ] The remote's button can be pressed, and its battery unplugged, after opening the case

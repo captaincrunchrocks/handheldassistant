@@ -1,5 +1,5 @@
-// The main screen, 648x480: three days from 9 am to 9 pm, the task list, and a strip at the
-// bottom for the button hint, recording and links. Draws on anything with Adafruit GFX's
+// The screen, 648x480. Page 1: three days from 9 am to 9 pm. Then the task list, on as many
+// pages as it needs. On every page a strip at the bottom for the button hint, recording and links. Draws on anything with Adafruit GFX's
 // drawPixel / fillRect / drawRect / drawFast?Line, so tests/screen can draw it on a PC.
 #pragma once
 #include <stdio.h>
@@ -9,7 +9,7 @@
 
 const int W = 648, H = 480, STRIP_Y = 438;
 const int DAY0 = 9 * 60, DAY1 = 21 * 60;           // minutes shown
-const int GUT = 42, COL = 143, CAL_W = GUT + 3 * COL;
+const int GUT = 42, COL = 202, CAL_W = GUT + 3 * COL;
 
 inline int32_t dayNo(int y, int m, int d) {        // days since 1970-01-01
   y -= m <= 2;
@@ -23,7 +23,7 @@ inline void civil(int32_t z, int &m, int &d) {
 }
 
 struct Ev { int32_t s, e; bool all; std::string title; };             // minutes since 1970, local time
-struct Task { bool high; std::string title; };
+struct Task { bool high; std::string title, due; };
 struct Doc {
   int32_t now = -1;                                // -1: a sender that doesn't know the calendar lines
   int open = 0;
@@ -41,7 +41,7 @@ inline bool stamp(const char *s, int32_t &min, bool &allDay) {
   return true;
 }
 
-// Lines: N <now>, V <start> <end or -> <title>, T [! ]<task>, M <open tasks>, P <pin>, D <date>, E <old event>.
+// Lines: N <now>, V <start> <end or -> <title>, T [! ]<task>[<tab><due>], M <open tasks>, P <pin>, D <date>, E <old event>.
 inline Doc parse(const char *s) {
   Doc o;
   while (*s) {
@@ -57,7 +57,10 @@ inline Doc parse(const char *s) {
       case 'P': o.pin = v; break;
       case 'M': o.open = atoi(v.c_str()); break;
       case 'E': o.list.push_back(v); break;
-      case 'T': { bool hi = !v.compare(0, 2, "! "); o.tasks.push_back({hi, hi ? v.substr(2) : v}); break; }
+      case 'T': { bool hi = !v.compare(0, 2, "! ");
+        if (hi) v = v.substr(2);
+        size_t tab = v.find('\t');
+        o.tasks.push_back({hi, v.substr(0, tab), tab == std::string::npos ? "" : v.substr(tab + 1)}); break; }
       case 'V': {
         size_t a = v.find(' '), b = a == std::string::npos ? a : v.find(' ', a + 1);
         if (b == std::string::npos || o.ev.size() >= 80) break;
@@ -81,44 +84,61 @@ inline std::string clock12(int32_t min, bool suffix) {
   return b;
 }
 
-template <class D>
-void drawCalendar(D &g, const Doc &doc, int32_t today, uint16_t BK, uint16_t WH) {
+inline std::string dayName(int32_t day) {
   static const char *WD[] = {"Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"};
   static const char *MO[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-  g.fillRect(0, 0, W, STRIP_Y, WH);
-  int y = 0;
-  if (!doc.pin.empty()) {
-    g.fillRect(0, 0, W, 28, BK);
-    drawText(g, F_BIG, 10, 1, W - 20, 1, doc.pin.c_str(), WH);
-    y = 30;
-  }
-  const int top0 = y;
+  int m, d; char b[24];
+  civil(day, m, d);
+  snprintf(b, sizeof(b), "%s %d %s", WD[day % 7], d, MO[m - 1]);
+  return b;
+}
 
-  // ---- tasks, on the right ----
-  const int tx = CAL_W + 10, tw = W - tx - 6;
-  int open = std::max(doc.open, (int)doc.tasks.size()), ty = top0 + 3;
+template <class D>
+int drawPin(D &g, const Doc &doc, uint16_t BK, uint16_t WH) {
+  g.fillRect(0, 0, W, STRIP_Y, WH);
+  if (doc.pin.empty()) return 0;
+  g.fillRect(0, 0, W, 28, BK);
+  drawText(g, F_BIG, 10, 1, W - 20, 1, doc.pin.c_str(), WH);
+  return 30;
+}
+
+// Draws tasks from number `from` on. Returns the first one that didn't fit, or 0 when all are shown.
+template <class D>
+int drawTasks(D &g, const Doc &doc, int32_t today, int from, uint16_t BK, uint16_t WH) {
+  int y = drawPin(g, doc, BK, WH) + 5, n = doc.tasks.size(), open = std::max(doc.open, n), i = from;
   char b[48];
   snprintf(b, sizeof(b), "Tasks  %d", open);
-  drawText(g, F_BODY, tx, ty, tw, 1, b, BK);
-  g.fillRect(tx, top0 + 23, tw, 2, BK);
-  ty = top0 + 30;
-  size_t shown = 0;
-  for (auto &t : doc.tasks) {
+  drawText(g, F_BIG, 12, y, 300, 1, b, BK);
+  if (doc.now >= 0) drawText(g, F_BODY, 330, y + 5, W - 342, 1, dayName(today).c_str(), BK, 1);
+  y += 28;
+  g.fillRect(12, y, W - 24, 2, BK);
+  y += 9;
+  for (; i < n; i++) {
+    const Task &t = doc.tasks[i];
     Text tt = utf8(t.title.c_str());
-    int h = wrap(F_BODY, tt, tw - 18, 2).size() * F_BODY.line;
-    bool more = shown + 1 < (size_t)open;
-    if (ty + h > STRIP_Y - (more ? 20 : 2)) break;
-    bool rtl = isRtl(tt);                          // Arabic: the box goes on the right, before the text
-    int bx = rtl ? tx + tw - 12 : tx;
-    g.drawRect(bx, ty + 3, 12, 12, BK);
-    if (t.high) g.fillRect(bx + 3, ty + 6, 6, 6, BK);
-    drawText(g, F_BODY, rtl ? tx : tx + 18, ty, tw - 18, 2, tt, BK);
-    ty += h + 6; shown++;
+    int dw = t.due.empty() ? 0 : widthOf(F_BODY, t.due.c_str()) + 14, w = W - 24 - 28 - dw;
+    int h = wrap(F_BIG, tt, w, 2).size() * F_BIG.line;
+    if (y + h > STRIP_Y - (i + 1 < open ? 19 : 2)) break;
+    bool rtl = isRtl(tt);                          // Arabic: box on the right, due date on the left
+    int bx = rtl ? W - 12 - 17 : 12;
+    g.drawRect(bx, y + 4, 17, 17, BK); g.drawRect(bx + 1, y + 5, 15, 15, BK);
+    if (t.high) g.fillRect(bx + 4, y + 8, 9, 9, BK);
+    drawText(g, F_BIG, rtl ? 12 + dw : 40, y, w, 2, tt, BK);
+    if (dw) drawText(g, F_BODY, rtl ? 12 : W - 12 - dw, y + 4, dw, 1, t.due.c_str(), BK, !rtl);
+    y += h + 7;
   }
-  if (!open) drawText(g, F_SMALL, tx, ty, tw, 2, "Nothing to do", BK);
-  if ((int)shown < open) { snprintf(b, sizeof(b), "+ %d more", open - (int)shown); drawText(g, F_SMALL, tx, STRIP_Y - 18, tw, 1, b, BK); }
-  g.drawFastVLine(CAL_W + 2, top0, STRIP_Y - top0, BK);
+  if (!open) drawText(g, F_BIG, 12, y, W - 24, 1, "Nothing to do", BK);
+  if (i < open) {
+    snprintf(b, sizeof(b), i < n ? "+ %d more: press KEY2" : "+ %d more on the phone", open - i);
+    drawText(g, F_SMALL, 12, STRIP_Y - 18, W - 24, 1, b, BK);
+  }
+  return i < n && i > from ? i : 0;
+}
 
+template <class D>
+void drawCalendar(D &g, const Doc &doc, int32_t today, uint16_t BK, uint16_t WH) {
+  const int top0 = drawPin(g, doc, BK, WH);
+  char b[24];
   if (doc.now < 0) {                               // older sender: a plain list
     int ly = top0 + 6;
     if (!doc.date.empty()) ly += drawText(g, F_BIG, 10, ly, CAL_W - 20, 1, doc.date.c_str(), BK) + 6;
@@ -170,11 +190,10 @@ void drawCalendar(D &g, const Doc &doc, int32_t today, uint16_t BK, uint16_t WH)
     else for (int x = GUT; x < CAL_W; x += 4) g.drawPixel(x, hy, BK);
   }
   for (int d = 0; d < 3; d++) {
-    int x = GUT + d * COL, mo, dd;
-    civil(today + d, mo, dd);
-    snprintf(b, sizeof(b), "%s %d %s", WD[(today + d) % 7], dd, MO[mo - 1]);
+    int x = GUT + d * COL;
+    std::string name = dayName(today + d);
     if (!d) g.fillRect(x, top0, COL, HEAD - 1, BK);
-    drawText(g, F_BODY, x + (COL - widthOf(F_BODY, b)) / 2, top0 + 3, COL, 1, b, d ? BK : WH);
+    drawText(g, F_BODY, x + (COL - widthOf(F_BODY, name.c_str())) / 2, top0 + 3, COL, 1, name.c_str(), d ? BK : WH);
     if (d) g.drawFastVLine(x, top0, STRIP_Y - 4 - top0, BK);
 
     auto rows = [&](std::vector<const Ev *> &v, int y0, size_t n) {
@@ -217,7 +236,7 @@ void drawCalendar(D &g, const Doc &doc, int32_t today, uint16_t BK, uint16_t WH)
   }
 }
 
-struct Strip { const char *text, *sub; bool remote, phone, rec; };
+struct Strip { const char *text, *sub, *hint; bool remote, phone, rec; };
 template <class D>
 void drawStrip(D &g, const Strip &s, uint16_t BK, uint16_t WH) {
   uint16_t bg = s.rec ? BK : WH, ink = s.rec ? WH : BK;
@@ -229,6 +248,7 @@ void drawStrip(D &g, const Strip &s, uint16_t BK, uint16_t WH) {
     return;
   }
   drawText(g, F_BIG, 12, STRIP_Y + 9, 440, 1, s.text, ink);
-  drawText(g, F_SMALL, 460, STRIP_Y + 6, W - 472, 1, s.remote ? "Remote linked" : "Remote not found", ink, 1);
-  drawText(g, F_SMALL, 460, STRIP_Y + 22, W - 472, 1, s.phone ? "Phone linked" : "Phone not linked", ink, 1);
+  if (s.hint) drawText(g, F_SMALL, 384, STRIP_Y + 14, 150, 1, s.hint, ink);
+  drawText(g, F_SMALL, 530, STRIP_Y + 6, W - 542, 1, s.remote ? "Remote linked" : "Remote not found", ink, 1);
+  drawText(g, F_SMALL, 530, STRIP_Y + 22, W - 542, 1, s.phone ? "Phone linked" : "Phone not linked", ink, 1);
 }

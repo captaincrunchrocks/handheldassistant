@@ -112,17 +112,19 @@ N <yyyy-mm-ddThh:mm>        local time now; first line
 P <text>                    pinned note, shown on top (from the app or Claude)
 V <start> <end or -> <title>  event; a date without a time is all day (sent for 7 days)
 M <count>                   open tasks in all
-T <title>                   open task ("! " in front = high priority)
+T <title>                   open task ("! " in front = high priority; optional tab + due label), up to 36
 ```
 
-The display draws three days from 9:00 to 21:00 beside the task list (`calendar.h`). All-day
+The display has two pages (`calendar.h`): three days from 9:00 to 21:00, and the tasks. All-day
 and earlier events go above the hours, later ones below. It keeps time itself and moves on at
 midnight. `text.h` joins Arabic letters and puts mixed lines in the right order. The bottom 42 px
 is its own strip (links, "Listening…", "REC mm:ss"). The older lines `D <date>` and
 `E <time> <title>` still work and show as a plain list. `tests/screen` draws all this on a PC.
 
-**KEY0** taps start/stop a meeting on the remote. KEY1/KEY2 are spare until the
-main firmware has more screens (Tasks, Calendar, after-meeting review).
+**KEY0** taps start/stop a meeting on the remote. **KEY1** (marked KEY2) goes
+to the next page: calendar, tasks, more tasks if they don't fit, calendar. The phone can write
+`page 0` (calendar), `page 1` (tasks) or `page` (ask) to ctrl; the display answers `page 0|1` on
+status. KEY2 is spare.
 
 ## 5. Audio
 
@@ -229,7 +231,7 @@ Service `7a1e0201-…` on both devices:
 |---|---|
 | `…0202` write / notify | `begin name=<image> ver=<v> size=<n> sha256=<hex>`, `abort` / `ack <offset>`, `sending <n>`, `press …`, `flashing`, `done`, `err <why>` |
 | `…0203` write, with or without response | `u32 offset` + bytes. Up to 4 KB may be unacknowledged; after 1 s without progress the sender goes back to the last acknowledged offset |
-| `…0204` read | `display-p5 0.5.0;remote 0.5.0` |
+| `…0204` read | `display-p5 0.5.1;remote 0.5.1` |
 
 Safeguards: the image must be for that device and panel; it is held in PSRAM and its SHA-256
 checked before flash is written; somebody must press the device's button to install; and the

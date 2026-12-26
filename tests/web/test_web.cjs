@@ -19,16 +19,16 @@ const ok = (c, w) => { console.log((c ? 'ok   ' : 'FAIL ') + w); if (!c) process
 
 // Behaves like Bluefy: no writeValueWithResponse / WithoutResponse, and no overlapping writes.
 function fake() {
-  const id = n => `7a1e0${n}-4d2b-4c1e-9b8a-6a5f00c0ffee`, T = window.T = { screens: [], cmds: [], ota: null, overlap: false, drops: 0, ver: '0.4.1' };
+  const id = n => `7a1e0${n}-4d2b-4c1e-9b8a-6a5f00c0ffee`, T = window.T = { screens: [], cmds: [], ota: null, overlap: false, drops: 0, ver: '0.5.1' };
   let busy = false, on = false;
   const mk = (n, w) => { const c = new EventTarget(); c.notifying = false;
     c.startNotifications = async () => { c.notifying = true; };
     c.writeValue = async b => { if (busy) T.overlap = true; busy = true; await new Promise(r => setTimeout(r, 0)); busy = false; w?.(new Uint8Array(b)); };
     c.say = b => { if (!c.notifying || !on) return; c.value = new DataView(typeof b === 'string' ? new TextEncoder().encode(b).buffer : new Uint8Array(b).buffer); c.dispatchEvent(new Event('characteristicvaluechanged')); };
-    c.readValue = async () => new DataView(new TextEncoder().encode('display-p5 ' + T.ver + ';remote 0.4.1').buffer);
+    c.readValue = async () => new DataView(new TextEncoder().encode('display-p5 ' + T.ver + ';remote 0.5.1').buffer);
     return c; };
   let buf = [];
-  const C = { [id('002')]: mk(), [id('003')]: mk(), [id('004')]: mk('', b => T.cmds.push(new TextDecoder().decode(b))),
+  const C = { [id('002')]: mk(), [id('003')]: mk(), [id('004')]: mk('', b => { const s = new TextDecoder().decode(b); T.cmds.push(s); if (s.startsWith('page')) C[id('003')].say(s === 'page' ? 'page 1' : s); }),
     [id('005')]: mk('', b => { if (b[0] & 1) buf = []; buf.push(...b.slice(1)); if (b[0] & 2) T.screens.push(new TextDecoder().decode(new Uint8Array(buf))); }),
     [id('204')]: mk() };
   const oc = C[id('202')] = mk('', b => { const s = new TextDecoder().decode(b); if (s === 'abort') return oc.say('err cancelled');
@@ -90,7 +90,9 @@ function fake() {
   await hide(false); await p.waitForFunction(() => T.audio.notifying); ok(true, 'coming back reconnects by itself');
   ok(await p.evaluate(() => T.dim) === false, 'asks Bluefy to keep the screen on');
 
-  await p.click('nav [data-v=device]'); await p.waitForSelector('text=Update to 9.9.9'); await p.waitForTimeout(200); await shot('device');
+  await p.click('nav [data-v=device]'); await p.waitForSelector('text=Update to 9.9.9'); await p.waitForTimeout(200);
+  ok(await p.getAttribute('#pages [data-p="1"]', 'aria-pressed') === 'true', 'shows the page the display says it is on'); await shot('device-tasks');
+  await p.click('#pages [data-p="0"]'); await p.waitForTimeout(100); ok(await p.evaluate(() => T.cmds.at(-1) === 'page 0'), 'phone changes the page'); await shot('device');
   await p.click('#fw .kv:has-text("Display") button'); await p.waitForSelector('text=Press KEY1', { timeout: 30000 }); await shot('update');
   await p.waitForSelector('text=Update finished. 9.9.9', { timeout: 50000 }); ok(await p.isVisible('text=Reinstall'), 'reconnects after the update, checks the version, offers Reinstall'); await shot('updated');
   ok(Buffer.from(await p.evaluate(() => T.ota.got)).equals(img) && await p.evaluate(() => T.ota.lost) === 2, 'update image arrives whole after two lost packets');
