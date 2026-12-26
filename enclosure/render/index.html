@@ -115,7 +115,8 @@ function camera(pos, look, fov = 30) {
 
 let cam;
 async function seated() {                               // display in its stand, leaning back 18 degrees
-  const w = new THREE.Group(); w.add(zUp(await mesh('display_stand')));
+  const w = new THREE.Group(); const st = await mesh('display_stand'); st.geometry.computeBoundingBox(); st.position.x = -st.geometry.boundingBox.min.x; w.add(zUp(st));   // check.py's file is shifted by the mirror
+  
   const d = await displayGroup(); d.matrixAutoUpdate = false;
   d.matrix.makeRotationX(-Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(52 + D.W / 2, 18.4, 9)).multiply(new THREE.Matrix4().makeRotationX(-18 * Math.PI / 180))
     .multiply(new THREE.Matrix4().makeRotationZ(Math.PI)).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
