@@ -12,7 +12,7 @@ PLATES = {   # rows along the long side
     'plate_1_remote':        [['remote_tub'], ['remote_lid'], ['remote_deck']],
     'plate_2_shell_tray':    [['display_shell'], ['display_tray']],
     'plate_3_back_stand':    [['display_back'], ['display_stand']],
-    'plate_4_display_keys':  [['display_key_print_3'] * 4],            # one spare
+    'plate_4_keys_clamps':   [['display_key_print_3'] * 4, ['display_clamp'] * 5],   # one spare of each
     'plate_5_remote_cap':    [['remote_cap']],
     'plate_0_screen_fit':    [['display_fit'], ['display_test']],      # quick test before plates 2 and 3
 }
@@ -22,7 +22,9 @@ def outline(m, z=0.1):
     return unary_union([Polygon([(T @ [x, y, 0, 1])[:2] for x, y in p.exterior.coords]) for p in s.polygons_full])
 
 def brimmed(name):
-    m = trimesh.load(f'stl/{name}.stl'); lo, hi = m.bounds
+    m = trimesh.load(f'stl/{name}.stl')
+    if name == 'display_test': m.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 0, 1]))   # across the bed
+    lo, hi = m.bounds
     m.apply_translation(-np.r_[(lo + hi)[:2] / 2, lo[2]])
     if not BRIM: assert m.is_watertight and m.body_count == 1, name; return m.copy(), m
     o = outline(m); ring = o.buffer(BRIM).difference(o.buffer(-0.3))
@@ -51,8 +53,8 @@ for ax, (plate, rows) in zip(axes.flat, PLATES.items()):
         lo, hi = u.bounds; assert np.all(hi[:2] <= np.array(BED) / 2) and np.all(lo[:2] >= -np.array(BED) / 2), n
         for src, c in ((outline(u), '#f0a43a'), (outline(m), '#30343a')):
             for g in getattr(src, 'geoms', [src]): ax.fill(g.exterior.xy[1], [-v for v in g.exterior.xy[0]], color=c)
-        c = m.bounds.mean(axis=0); small = m.extents[0] < 20
-        ax.text(c[1] + (9 if small else 0), -c[0], 'key' if small else n.split('_', 1)[1], color='#222' if small else 'w', ha='left' if small else 'center', va='center', fontsize=9)
+        c = m.bounds.mean(axis=0); small = 'key' in n or 'clamp' in n
+        ax.text(c[1] + (9 if small else 0), -c[0], ('key' if 'key' in n else 'clamp') if small else n.split('_', 1)[1], color='#222' if small else 'w', ha='left' if small else 'center', va='center', fontsize=9)
     for i in range(len(out)):
         for j in range(i):
             a, b = out[i].bounds, out[j].bounds

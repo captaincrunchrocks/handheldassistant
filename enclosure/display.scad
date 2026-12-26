@@ -1,4 +1,4 @@
-// Desk assistant v0.7 - DISPLAY case: EE04 board + Waveshare 5.83" panel with its extension
+// Desk assistant v0.8 - DISPLAY case: EE04 board + Waveshare 5.83" panel with its extension
 // ribbon + 854985 cell (4000 mAh). Plastic electronics case, FDM print in black PLA. Units mm.
 // Sizes: [K] Seeed's KiCad file, [D] datasheet, [P] measured from photos on a 10 mm grid,
 // [E] estimate, no photo shows it: check before printing.
@@ -8,7 +8,7 @@
 // the real board has USB and buttons on its LEFT edge seen from its component side, USB at the top.
 // Inside corner is at (wl, wb).
 // Order from the front: shell, panel, 0.5 foam, tray (carries cell and board), back cover.
-// part = "assembly" | "shell" | "tray" | "back" | "key" | "stand" | "test" | "fit" | "p_panel" | "p_board" | "p_cell" | "p_ribbon" | "p_heads"
+// part = "assembly" | "shell" | "tray" | "back" | "key" | "stand" | "test" | "fit" | "clamp" | "clamps" | "p_panel" | "p_board" | "p_cell" | "p_ribbon" | "p_screws"
 part = "assembly";
 $fn = 48;
 
@@ -27,32 +27,38 @@ h_usb = 2.7; h_key = 2.0; h_pwr = 1.75; h_parts = 6.2;                          
 gap = 2.3;                             // free space round the panel, each side (v0.6 had 0.3: too tight for bare glass)
 ledge = 1.0;                           // step the tray sits on, so that it never loads the glass
 wm = 0.7;                              // window is this much bigger than the active area, each side
-wl = 2.6; wb = 2.6; c = gap + ledge;   // walls beside the tray; beside the panel they are 1 mm thicker
-face = 2.0; back_t = 3.0; foam = 0.5; tray_t = 2.0; cav = 11.4;
+wl = 2.6; wb = 4.6; c = gap + ledge;   // side walls; top and bottom walls, thick so the long screws stop short of the cell. Walls beside the tray; beside the panel they are 1 mm thicker
+face = 2.0; back_t = 3.0; foam = 0.5; tray_t = 2.0; cav = 12.4;
 Li = pw + 2 * c; Hi = ph + 2 * c;
-W = Li + 2 * wl; H = Hi + wb + wl;
+W = Li + 2 * wl; H = Hi + 2 * wb;
 zp = face + win; zt = zp + 1.3 + foam; zc = zt + tray_t;      // panel, tray, tray top
 D = zc + cav + back_t;
-stand_h = 3.2;                         // board posts: height gives the M2 x 6 screws 4.4 mm of thread
-scr = 6;                               // board screw length. LONGER ONES REACH THE GLASS
-assert(scr - pcb + 0.3 <= stand_h + tray_t - 0.5, "board screws too long");
+stand_h = 3.8;                         // board posts
+// Every screw is a #4 x 1/2" flat-head wood screw: 2.84 across, 12.7 long, head up to 5.7.
+s_d = 2.84; s_l = 12.7; s_head = 6.0; s_free = 3.2; s_pilot = 2.2;
 bx = Li - act - 0.2 - 0.8 - 0.05;      // board's control edge (inside x): button tip, gap, key flange
-by = Hi - 8;                           // board's top edge (inside y)
+by = Hi - 10;                          // board's top edge (inside y)
 zb = zc + stand_h + pcb;               // board's component side
-cx = 2.2; cy = 8.0; bay_w = 51.2;      // cell bay
+cx = 2.2; cy = 9.9; bay_w = 51.2;      // cell bay
 rib_h = 3.5;                           // stiffening ribs under the cover
-cols = [[bx - 6, 12.6], [bx - 36, 12.6], [bx - 10, Hi - 4.9], [bx - 36, Hi - 4.9]];   // the cover holds the tray down here
+// The screws are too thick for the EE04's holes, so pegs in the holes locate it and four clamps beside it hold it down.
+s_tip = zt + 1.2;                      // the screw stops here: 1.2 of tray and the foam gap stay between it and the glass
+cl_top = s_tip + s_l; cl_out = 3.9;    // clamp top, flush with the head; screw's distance outside the board's edge
+cl = [for (h = holes) [bx - h[0], h[1] < 40 ? by + cl_out : by - bh - cl_out, h[1] < 40 ? 1 : -1]];
+assert(cl_top < zc + cav - 0.2, "clamps touch the cover");
 
 module in() translate([wl, wb, 0]) children();
 module rb(w, h, d, r) hull() for (x = [r, w - r], y = [r, h - r]) translate([x, y, 0]) cylinder(r = r, h = d);
 module sl(len, wid, dep) rotate([0, 90, 0]) hull() for (s = [-1, 1]) translate([0, s * (len - wid) / 2, 0]) cylinder(d = wid, h = dep);  // long in Y, through X
-bs = [[4.6, 0], [Li - 4.6, 0], [4.6, Hi], [Li - 4.6, Hi], [70, Hi], [88, 0]];
+bs = [[4.6, 0], [78, 0], [109, 0], [4.6, Hi], [70, Hi], [109, Hi]];
 
-sd = D - back_t - 3.6;                 // screw height
+sd = D - back_t - 4.4;                 // screw height
 // The screws go in through the top and bottom edges, into lugs on the back cover. Nothing may stick
 // out inside the shell: the panel is as big as the opening and has to pass on its way in.
-module lug(p) translate([p[0] - 2.6, p[1] < 9 ? 0.25 : Hi - 5.65, D - back_t - 6.8]) cube([5.2, 5.4, 6.9]);
-module edge(p) translate([p[0], p[1] < 9 ? -wb : Hi + wl, sd]) rotate([p[1] < 9 ? -90 : 90, 0, 0]) children();   // from outside, inwards
+lug_l = s_l - wb + 0.75;               // closed end: the tip never comes out
+module lug(p) translate([p[0] - 3.2, p[1] < 9 ? 0.25 : Hi - 0.25 - lug_l, D - back_t - 8.2]) cube([6.4, lug_l, 8.3]);
+module edge(p) translate([p[0], p[1] < 9 ? -wb : Hi + wb, sd]) rotate([p[1] < 9 ? -90 : 90, 0, 0]) children();   // from outside, inwards
+module csk() { translate([0, 0, -0.01]) cylinder(d = s_head, h = 0.31); translate([0, 0, 0.29]) cylinder(d1 = s_head, d2 = s_free, h = 1.6); }   // flat head, 82 degrees
 module shell() difference() {
   union() {
     difference() {
@@ -65,7 +71,7 @@ module shell() difference() {
       in() translate([c + tail_x - 11, 0, zp]) cube([22, 3, D]);                                // no ledge where the ribbon folds
     }
   }
-  in() for (p = bs) edge(p) { translate([0, 0, -1]) cylinder(d = 2.3, h = 6); translate([0, 0, -0.01]) cylinder(d1 = 4.6, d2 = 2.3, h = 1.3); }
+  in() for (p = bs) edge(p) { translate([0, 0, -1]) cylinder(d = s_free, h = 7); csk(); }
   in() translate([Li - 1, 0, 0]) {
     translate([0, by - usb_y, zb + h_usb]) sl(13, 7.2, 9);                              // the plug's body fits through
     for (k = key_y) translate([0, by - k, zb + h_key]) rotate([0, 90, 0]) cylinder(d = 4.5, h = 9);
@@ -80,13 +86,13 @@ module tray() difference() {
     in() translate([0, 0, zc - 0.01]) {
       translate([cx + bay_w, 8, 0]) cube([1.6, Hi - 16, cav - 0.15]);                          // wall between cell and ribbon
       for (x = [12, 34]) { translate([x, cy - 1.2, 0]) cube([10, 1.2, 8]); translate([x, cy + 87, 0]) cube([10, 1.6, 8]); }
-      for (h = holes) translate([bx - h[0], by - h[1], 0]) { cylinder(d1 = 8, d2 = 6, h = 1.2); cylinder(d = 6, h = stand_h); }   // screw posts
+      for (h = holes) translate([bx - h[0], by - h[1], 0]) { cylinder(d1 = 8, d2 = 6, h = 1.2); cylinder(d = 6, h = stand_h); cylinder(d = 2.2, h = stand_h + 1.4); }   // locating pegs
       for (y = [30, 62]) translate([bx - 25, by - y, 0]) cylinder(d = 5, h = 0.6);
-      for (p = cols) translate(p) cylinder(d = 5, h = cav - 0.15);
+      for (p = cl) translate([p[0], p[1], 0]) cylinder(d = 7, h = stand_h + pcb - 0.4);          // the clamps screw into these
     }
   }
   in() translate([c + tail_x - 10, -1, 0]) cube([20, 6, D]);
-  in() for (h = holes) translate([bx - h[0], by - h[1], zt + 0.5]) { cylinder(d = 1.7, h = D); translate([0, 0, tray_t + stand_h - 1]) cylinder(d1 = 1.7, d2 = 2.3, h = 0.51); }
+  in() for (p = cl) translate([p[0], p[1], s_tip - 0.3]) cylinder(d = s_pilot, h = D);
   in() for (x = [61, 80], y = [40, 74]) translate([x, y, 0]) rb(2.4, 8, D, 1);                // tape or ties for the ribbon
 }
 module back() difference() {
@@ -94,17 +100,26 @@ module back() difference() {
     translate([0, 0, D - back_t]) rb(W, H, back_t, 5.5);
     in() for (p = bs) lug(p);
     in() translate([0, 0, D - back_t - rib_h]) {
-      for (r = [[8.5, 0.3, 74, 1.6], [92, 0.3, Li - 101, 1.6], [8.5, Hi - 1.9, 57, 1.6], [74.5, Hi - 1.9, Li - 83.5, 1.6], [0.3, 8, 1.4, Hi - 16]]) translate([r[0], r[1], 0]) cube([r[2], r[3], rib_h + 0.1]);   // locating lip
-      for (x = [57, 71, 85.5]) translate([x, 7, 0]) cube([1.6, Hi - 14, rib_h + 0.1]);                  // ribs over the ribbon strip
-      translate([57, 7, 0]) cube([Li - 58, 1.6, rib_h + 0.1]);
+      for (r = [[8, 0.3, Li - 16, 1.6], [8, Hi - 1.9, Li - 16, 1.6], [0.3, 8, 1.4, Hi - 16]]) translate([r[0], r[1], 0]) cube([r[2], r[3], rib_h + 0.1]);   // locating lip
+      for (x = [57, 71, 85.5]) translate([x, 6, 0]) cube([1.6, Hi - 12, rib_h + 0.1]);                  // ribs over the ribbon strip
+      translate([57, 6, 0]) cube([Li - 58, 1.6, rib_h + 0.1]);
     }
   }
-  in() for (p = bs) edge(p) cylinder(d = 1.7, h = 8);
+  in() for (p = bs) edge(p) cylinder(d = s_pilot, h = s_l + 0.2);
   in() for (j = [0:5]) translate([bx - 34 + j * 5, by - 62, 0]) rb(1.6, 26, D + 1, 0.79);
   for (i = [0:4]) translate([14, H - 24 - i * 3.2, D - 0.5]) cube([52 - i * 9, 1.2, 1]);
 }
 module key() { cylinder(d = 6.6, h = 0.8); cylinder(d = 4.0, h = 0.8 + wl + 0.8); }
 module keys() in() for (k = key_y) translate([Li - 0.8, by - k, zb + h_key]) rotate([0, 90, 0]) key();
+// One clamp: block outside the board, foot on the bare corner round the board's hole. Printed flat, countersink up.
+module clamp() difference() {
+  union() { translate([-3.7, -3.6, 0]) cube([7.4, 7.1, cl_top - zb]); translate([-2.2, -8.45, 0]) cube([4.4, 6, cl_top - zb]); }
+  translate([0, 0, -1]) cylinder(d = s_free, h = 20);
+  translate([0, 0, cl_top - zb]) mirror([0, 0, 1]) csk();
+}
+module clamps() in() for (p = cl) translate([p[0], p[1], zb + 0.01]) mirror([0, p[2] > 0 ? 0 : 1, 0]) clamp();
+module scr() { cylinder(d = s_d, h = s_l); cylinder(d1 = 5.7, d2 = s_d, h = 1.65); }
+module p_screws() in() { for (p = cl) translate([p[0], p[1], cl_top]) mirror([0, 0, 1]) scr(); for (p = bs) edge(p) scr(); }
 module stand() {
   sw = 104; sd = 62; sh = 25; t = 18;
   difference() {
@@ -131,13 +146,12 @@ module p_ribbon() in() {               // panel tail folded round the tray's edg
   translate([c + tail_x - 7, 1.4, zp + 0.4]) cube([14, 1.2, zc - zp + 0.4]); translate([c + tail_x - 7, 1.4, zc + 0.1]) cube([14, 13, 0.3]);
   translate([c + tail_x - 8.7, 14, zc + 0.1]) cube([17.4, 9, 3.4]);
 }
-module p_heads() in() for (h = holes) translate([bx - h[0], by - h[1], zb + 0.01]) cylinder(d = 4, h = 1.7);   // board screw heads
 translate([W, 0, 0]) mirror([1, 0, 0]) {
-if (part == "assembly") { color("#222") { shell(); keys(); } color("#555") tray(); color("#333") %back(); p_panel(); color("green") p_board(); color("gold") p_cell(); p_ribbon(); }
+if (part == "assembly") { color("#222") { shell(); keys(); clamps(); } color("#555") tray(); color("#333") %back(); p_panel(); color("green") p_board(); color("gold") p_cell(); p_ribbon(); }
 else if (part == "shell") shell(); else if (part == "tray") tray(); else if (part == "back") back();
 else if (part == "key") key(); else if (part == "keys") keys(); else if (part == "stand") stand();
 else if (part == "test") intersection() { shell(); translate([W - 11, 0, 0]) cube([20, H, D]); }      // the wall with all the holes
 else if (part == "fit") intersection() { shell(); cube([W, H, zt + 1.6]); }      // just the front frame: try the glass in it
-else if (part == "p_heads") p_heads(); else if (part == "p_panel") p_panel(); else if (part == "p_board") p_board(); else if (part == "p_cell") p_cell(); else if (part == "p_ribbon") p_ribbon();
+else if (part == "clamp") clamp(); else if (part == "clamps") clamps(); else if (part == "p_screws") p_screws(); else if (part == "p_panel") p_panel(); else if (part == "p_board") p_board(); else if (part == "p_cell") p_cell(); else if (part == "p_ribbon") p_ribbon();
 }
 echo(size = [W, H, D]);

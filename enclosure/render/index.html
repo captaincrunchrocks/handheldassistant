@@ -69,14 +69,14 @@ async function mesh(name, mat = pla) {
 
 // All parts come out of check.py in their assembled places: python3 check.py <this folder>/v6
 // v6/eink.png is the phone page's own preview of the display (web/preview.js).
-const D = { W: 137.2, H: 111.3, depth: 20.2, wl: 2.6, wb: 2.6, c: 3.3, aw: 119.232, ah: 88.32 };
+const D = { W: 137.2, H: 115.3, depth: 21.2, wl: 2.6, wb: 4.6, c: 3.3, aw: 119.232, ah: 88.32 };
 const tags = [];                                        // [text, object, point in part coordinates, side]
 const tag = (t, o, p, s = 'r') => tags.push([t, o, new THREE.Vector3(...p), s]);
 const steel = new THREE.MeshStandardMaterial({ color: 0xa9adb2, roughness: 0.3, metalness: 0.9 });
 const ribbonM = new THREE.MeshStandardMaterial({ color: 0xb8741a, roughness: 0.5 });
 mats.board = new THREE.MeshStandardMaterial({ color: 0x25523f, roughness: 0.5 });
 mats.lipo = new THREE.MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.35, metalness: 0.4 });
-function screw(len) { const g = new THREE.Group(); const a = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.8, len, 20), steel), h = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 1.1, 1.3, 24), steel);
+function screw(len) { const g = new THREE.Group(); const a = new THREE.Mesh(new THREE.CylinderGeometry(len > 14 ? 1 : 1.42, 0.8, len, 20), steel), h = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 1.1, 1.3, 24), steel);
   a.position.y = -len / 2; h.position.y = -0.65; a.castShadow = h.castShadow = true; g.add(a, h); return g; }      // head at the top, pointing down (-Y)
 
 async function displayGroup(x = 0) {
@@ -84,14 +84,14 @@ async function displayGroup(x = 0) {
   const put = async (n, m, z, dx = 0) => { const o = await mesh('display_' + n, m); o.position.set(dx * x, 0, z * x); g.add(o); return o; };
   const shell = await put('shell', pla, 0), panel = await put('p_panel', mats.panelEdge, 34), tray = await put('tray', pla, 66);
   const keys = await put('keys', pla, 66, -22);
-  const cell = await put('p_cell', mats.lipo, 100), board = await put('p_board', mats.board, 100), rib = await put('p_ribbon', ribbonM, 100), back = await put('back', pla, 176);
+  const cell = await put('p_cell', mats.lipo, 100), board = await put('p_board', mats.board, 100), rib = await put('p_ribbon', ribbonM, 100), clamps = await put('clamps', pla, 122), back = await put('back', pla, 176);
   const tex = await new THREE.TextureLoader().loadAsync('v6/eink.png'); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(D.aw, D.ah), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
   scr.rotation.y = Math.PI; scr.position.set(D.W / 2, D.wb + D.c + 8.18 + D.ah / 2, 2.0 - 0.03 + 34 * x); g.add(scr);
-  for (const [sx, top] of [[4.6, 0], [127.4, 0], [4.6, 1], [127.4, 1], [70, 1], [88, 0]]) { const s = screw(6); s.position.set(D.W - D.wl - sx, top ? D.H + 16 * x : -16 * x, 13.6 + 176 * x); if (!top) s.rotation.x = Math.PI; g.add(s); }
-  for (const [hx, hy] of [[2.474, 2.544], [38.679, 2.544], [2.474, 77.447], [38.679, 77.447]]) { const s = screw(6); s.rotation.x = Math.PI / 2; s.position.set(D.W - D.wl - 129.5 + hx, D.wb + 98.1 - hy, 13.8 + 128 * x); g.add(s); }
-  if (x) { tag('Front shell, face down', shell, [134, 4, 8]); tag('E-ink panel, face down', panel, [126, 4, 3]); tag('Tray', tray, [126, 4, 5]); tag('Three keys', keys, [1, 52, 8], 'l');
-    tag('EE04 display board', board, [6, 14, 8], 'l'); tag('Ribbon joiner', rib, [67, 22, 10], 't'); tag('4000 mAh battery', cell, [126, 14, 10]); tag('Back cover', back, [134, 4, 19]); tag('6 case screws, M2 × 6', back, [7, -16, 13.6], 'l'); tag('4 board screws, M2 × 6', board, [7.6, 23.3, 42], 'l'); }
+  for (const [sx, top] of [[4.6, 0], [78, 0], [109, 0], [4.6, 1], [70, 1], [109, 1]]) { const s = screw(12.7); s.position.set(D.W - D.wl - sx, top ? D.H + 16 * x : -16 * x, 13.8 + 176 * x); if (!top) s.rotation.x = Math.PI; g.add(s); }
+  for (const [hx, hy] of [[2.474, -3.9], [38.679, -3.9], [2.474, 83.9], [38.679, 83.9]]) { const s = screw(12.7); s.rotation.x = Math.PI / 2; s.position.set(D.W - D.wl - 129.5 + hx, D.wb + 96.1 - hy, 17.7 + 150 * x); g.add(s); }
+  if (x) { tag('Front shell, face down', shell, [134, 4, 8]); tag('E-ink panel, face down', panel, [126, 4, 3]); tag('Tray', tray, [126, 4, 5]); tag('Three keys', keys, [0, 52, 14], 'l');
+    tag('EE04 display board', board, [10, 22, 11], 'l'); tag('Ribbon joiner', rib, [67, 22, 10], 't'); tag('4000 mAh battery', cell, [126, 14, 10]); tag('Back cover', back, [134, 4, 19]); tag('6 case screws', back, [25.6, -16, 13.8], 'l'); tag('4 board clamps', clamps, [8, 17, 17], 'l'); }
   return g;
 }
 async function remoteGroup(x = 0) {
@@ -127,8 +127,8 @@ else if (scene === 'display_back') { at(await seated(), -52, 0, 30); cam = camer
 else if (scene === 'display_exploded') {
   at(zUp(await displayGroup(1)), -D.W / 2, 45, D.H / 2);
   cam = camera([-120, 330, 560], [0, 128, 0], 28);
-} else if (scene === 'inside') { const g = new THREE.Group(); for (const [n, m] of [['shell', pla], ['tray', pla], ['keys', pla], ['p_board', mats.board], ['p_cell', mats.lipo], ['p_ribbon', ribbonM]]) g.add(await mesh('display_' + n, m));
-  for (const [hx, hy] of [[2.474, 2.544], [38.679, 2.544], [2.474, 77.447], [38.679, 77.447]]) { const s = screw(6); s.rotation.x = Math.PI / 2; s.position.set(D.W - D.wl - 129.5 + hx, D.wb + 98.1 - hy, 13.8); g.add(s); }
+} else if (scene === 'inside') { const g = new THREE.Group(); for (const [n, m] of [['shell', pla], ['tray', pla], ['keys', pla], ['clamps', new THREE.MeshStandardMaterial({ color: 0x5a5f66, roughness: 0.6 })], ['p_board', mats.board], ['p_cell', mats.lipo], ['p_ribbon', ribbonM]]) g.add(await mesh('display_' + n, m));
+  for (const [hx, hy] of [[2.474, -3.9], [38.679, -3.9], [2.474, 83.9], [38.679, 83.9]]) { const s = screw(12.7); s.rotation.x = Math.PI / 2; s.position.set(D.W - D.wl - 129.5 + hx, D.wb + 96.1 - hy, 17.7); g.add(s); }
   at(zUp(g), -D.W / 2, 0, D.H / 2); cam = camera([-60, 210, 170], [0, 4, 4], 30); }
 else if (scene === 'back_inside') { at(zUp(await mesh('display_backflip')), -D.W / 2, 0, D.H / 2); cam = camera([-60, 170, 190], [0, 4, 4], 32); }
 else if (scene === 'remote') { at(zUp(await remoteGroup()), -38, 0, 17); cam = camera([110, 120, 150], [0, 12, 0], 28); }

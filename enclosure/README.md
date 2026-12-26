@@ -1,27 +1,28 @@
-# Cases: display v0.7, remote v0.6 (black PLA)
+# Cases: display v0.8, remote v0.6 (black PLA)
 
-**v0.7 redraws the display case after the first print.** The remote is unchanged. Not printed yet.
+**v0.8 redraws the display case after the first print**, for #4 × 1/2" flat-head wood screws (from the 347-piece kit, item 67621).
+The remote is unchanged. Not printed yet. v0.7 was the same case for M2 × 6 screws: don't mix its parts with v0.8.
 
-| First print (v0.6.1) | v0.7 |
+| First print (v0.6.1) | v0.8 |
 |---|---|
 | Screen too tight: 0.3 mm free on each side | **2.3 mm free on each side.** The tray now sits on a step in the shell, so it doesn't load the glass |
-| Board loose on four pegs, so the buttons didn't press properly | **Four screw posts**, M2 × 6 through the EE04's own corner holes |
-| Back soft and flexible: plain 2 mm sheet, 5 screws | **3 mm with 3.5 mm ribs** and a deep locating lip, 6 screws. Calculated 4.5 to 5 times stiffer than the plain sheet |
-| Tray 1.2 mm, front face 1.6 mm, walls 2.4 mm | Tray 2 mm, front face 2 mm, walls 2.6 mm (3.6 mm beside the glass) |
+| Board loose on four pegs, so the buttons didn't press properly | **Four screwed clamps.** Pegs in the EE04's corner holes locate it; the screws go beside the board, because they are too thick for its holes |
+| Back soft and flexible: plain 2 mm sheet, 5 screws | **3 mm with 3.5 mm ribs** and a deep locating lip, 6 screws. Calculated 4.5 to 5 times stiffer than the plain sheet (cross-section only) |
+| Tray 1.2 mm, front face 1.6 mm, walls 2.4 mm | Tray 2 mm, front face 2 mm, side walls 2.6 mm, top and bottom 4.6 mm (1 mm more beside the glass) |
 | Brim built into the plates | **No raft, no brim** |
 
-v0.6 is in `archive_v0.6/`; its keys, stand and back do not fit v0.7. **Don't print v0.5 or older.**
+v0.6 is in `archive_v0.6/`; its keys, stand and back do not fit v0.8. **Don't print v0.5 or older.**
 
 ![both devices](previews/hero.png)
 ![display, exploded](previews/display_exploded.png)
-![display, inside: board screwed to its posts](previews/display_inside.png)
+![display, inside: board held by four clamps](previews/display_inside.png)
 ![back cover, ribs](previews/display_back_inside.png)
 ![remote, exploded](previews/remote_exploded.png)
 
 | | v0.5 | v0.6 | |
 |---|---|---|---|
 | Remote | 85.6 × 43.7 × 33.4 mm | **77.2 × 33.6 × 31.2 mm** (cap 0.8 mm higher) | 35 % less volume |
-| Display | 133.0 × 107.1 × 15.0 mm, no usable battery space | 130.8 × 105.7 × 16.6 mm; **v0.7: 137.2 × 111.3 × 20.2 mm** | With the 4000 mAh cell. Its width and height are set by the panel |
+| Display | 133.0 × 107.1 × 15.0 mm, no usable battery space | 130.8 × 105.7 × 16.6 mm; **v0.8: 137.2 × 115.3 × 21.2 mm** | With the 4000 mAh cell. Its width and height are set by the panel |
 
 ## Part sizes used
 
@@ -58,11 +59,11 @@ lift, turn on a 5 mm brim in the slicer (there is about 6 mm to spare round plat
 
 | Plate | Parts | Size (mm) | Layer | Supports |
 |---|---|---|---|---|
-| 0 | Test: front frame, button strip | 229 × 137 × 17 | 0.2 | Off |
+| 0 | Test: front frame, button strip | 132 × 137 × 18 | 0.2 | Off |
 | 1 | Remote tub, lid, deck | 108 × 77 × 25 | 0.2 | Off |
-| 2 | Display shell, tray | 223 × 137 × 17 | 0.2 | Off |
-| 3 | Display back, stand | 179 × 137 × 25 | 0.2 | Off |
-| 4 | 3 display keys + 1 spare | 7 × 44 × 4 | 0.12 | Off |
+| 2 | Display shell, tray | 227 × 137 × 18 | 0.2 | Off |
+| 3 | Display back, stand | 183 × 137 × 25 | 0.2 | Off |
+| 4 | 3 keys + 1 spare, 4 clamps + 1 spare | 24 × 61 × 6 | 0.12 | Off |
 | 5 | Remote button cap | 24 × 24 × 6 | 0.12 | On |
 
 ![Plates](previews/plates.png)
@@ -71,7 +72,7 @@ PLA softens at about 55–60 °C: **never leave either device in a car or in dir
 
 ## Hardware
 
-Display: 10 × M2 × 6 self-tapping: 6 through the top and bottom edges into the cover, 4 for the EE04 (pan head, 4 mm across at most). **Never longer than 6 mm on the board: the glass is behind the posts.** Remote: 2 × M2 × 16 from below, 4 × M2 × 5 for the button board.
+Display: 10 × #4 × 1/2" (12.7 mm) flat-head wood screws: 6 through the top and bottom edges into the cover, 4 for the clamps. **Never longer: past the tips are the glass and the battery.** Remote: 2 × M2 × 16 from below, 4 × M2 × 5 for the button board.
 Perfboard 27 × 28 mm, holes 21.8 × 23.2 mm apart, button in the middle. 0.5 and 1 mm foam tape, Kapton tape.
 
 ## Remote
@@ -99,8 +100,8 @@ Its own USB ports are inside: open the case and **unplug the cell** before using
 1. Panel face down in the shell, ribbon in the notch in the lower wall. Look at it from the front and centre the picture
    in the window, then fill the gap round the glass with strips of soft foam (never hard plastic) so it stays there. 0.5 mm foam on the edge of its back.
 2. Tray in, resting on the step in the shell, ribbon folded round its notch, joiner lying flat. Tape its corners.
-3. Three keys into their holes from inside, then the EE04 on its four posts. **Drive in the four M2 × 6 screws** just until
-   the heads touch, then press each key: it must click and spring back. Fold the long ribbon once at 45° and lay it
+3. Three keys into their holes from inside, then the EE04 on its four pegs. Put a clamp at each corner, its foot on the board
+   round the hole, and drive in one screw each until the head is level with the clamp. Stop there, then press each key: it must click and spring back. Fold the long ribbon once at 45° and lay it
    in the middle strip. No sharp creases.
 4. **Stop: is the 4000 mAh cell cleared?** Its seller's data must allow at least 2.04 A charging and list a built-in
    protection board (over-charge, over-current, short circuit). If not, leave the cell out and run from USB.
