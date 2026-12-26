@@ -49,3 +49,6 @@ jobs:
           V=$(cat VERSION); git log -1 --format=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.txt
           gh release create "v$V" got/firmware/* got/HandheldAssistant-ipa/HandheldAssistant.ipa \
             got/simulator-screenshot/screen.png --target "$GITHUB_SHA" --title "v$V" --notes-file notes.txt --latest
+  web:
+    needs: release
+    uses: ./.github/workflows/web.yml

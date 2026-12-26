@@ -1,0 +1,156 @@
+// Logic without a screen: audio packets, clips, the e-ink text and the update sender.
+// Used by app.js and by tests/web. Same behaviour as the Swift app and tools/*.py.
+export const uuid = n => `7a1e0${n}-4d2b-4c1e-9b8a-6a5f00c0ffee`;
+export const U = { svc: uuid('001'), audio: uuid('002'), status: uuid('003'), ctrl: uuid('004'), screen: uuid('005'),
+  ota: uuid('201'), otaCtrl: uuid('202'), otaData: uuid('203'), otaInfo: uuid('204') };
+// iPhones carry at most 182 bytes per write, so pieces are 176 bytes plus a header.
+export const PKT = 166, SAMPLES = 320;
+
+const STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+  107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
+  1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484,
+  7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const IDX = [-1, -1, -1, -1, 2, 4, 6, 8];
+
+// Decodes packets laid end to end. st carries the next sequence number between calls.
+export function decode(raw, st) {
+  const out = [];
+  let len = 0;
+  for (let o = 0; o + PKT <= raw.length; o += PKT) {
+    const seq = raw[o] | raw[o + 1] << 8;
+    if (st.next != null && seq !== st.next) {
+      const gap = (seq - st.next) & 0xffff;
+      if (gap < 3000) { out.push(new Int16Array(gap * SAMPLES)); len += gap * SAMPLES; st.lost = (st.lost || 0) + gap; }
+    }
+    st.next = (seq + 1) & 0xffff;
+    let p = (raw[o + 2] | raw[o + 3] << 8) << 16 >> 16, i = Math.min(88, raw[o + 4]);
+    const pcm = new Int16Array(SAMPLES);
+    for (let k = 0; k < SAMPLES; k++) {
+      const b = raw[o + 6 + (k >> 1)], c = k & 1 ? b >> 4 : b & 15, s = STEP[i];
+      let d = s >> 3;
+      if (c & 4) d += s;
+      if (c & 2) d += s >> 1;
+      if (c & 1) d += s >> 2;
+      p = Math.max(-32768, Math.min(32767, c & 8 ? p - d : p + d));
+      i = Math.max(0, Math.min(88, i + IDX[c & 7]));
+      pcm[k] = p;
+    }
+    out.push(pcm); len += SAMPLES;
+  }
+  return { parts: out, len };
+}
+
+export function wav(chunks) {
+  const st = {}, parts = [];
+  let n = 0;
+  for (const c of chunks) { const d = decode(c, st); parts.push(...d.parts); n += d.len; }
+  const h = new DataView(new ArrayBuffer(44)), s = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); h.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); h.setUint32(16, 16, true);
+  h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, 16000, true); h.setUint32(28, 32000, true);
+  h.setUint16(32, 2, true); h.setUint16(34, 16, true); s(36, 'data'); h.setUint32(40, n * 2, true);
+  return { blob: new Blob([h, ...parts], { type: 'audio/wav' }), seconds: n / 16000, lost: st.lost || 0 };
+}
+
+// Turns status lines and packets into clips. sink: open(clip), packet(clip, bytes), close(clip).
+export class Clips {
+  constructor(sink, quietMs = 3000) { this.sink = sink; this.quiet = quietMs; this.clip = null; this.timer = 0; this.ended = false; }
+  status(t) {
+    if (t.startsWith('start')) { this.finish(); this.open(t.includes('mode=meeting') ? 'meeting' : 'ptt'); }
+    // Status lines overtake queued audio, so wait until no packet has come for a while.
+    // "idle" closes a clip whose "stop" was sent while we were away.
+    else if (/^(stop|idle)/.test(t) && this.clip && !this.ended) { this.ended = true; this.clip.end = Date.now(); this.arm(); }
+  }
+  packet(b) {
+    if (b.length !== PKT) return;
+    const ptt = !!(b[5] & 2);
+    if (!this.clip) this.open(ptt ? 'ptt' : 'meeting');     // connected after the recording began
+    this.clip.packets++;
+    this.sink.packet(this.clip, b);
+    if (this.ended || (ptt && b[5] & 1)) this.arm();
+  }
+  get recording() { return this.clip && !this.ended ? this.clip : null; }
+  open(kind) { const now = Date.now(); this.ended = false; this.clip = { id: now, kind, start: now, end: 0, packets: 0 }; this.sink.open(this.clip); }
+  arm() { clearTimeout(this.timer); this.timer = setTimeout(() => this.finish(), this.quiet); }
+  finish() {
+    clearTimeout(this.timer);
+    const c = this.clip;
+    this.clip = null; this.ended = false;
+    if (c) { c.end ||= Date.now(); this.sink.close(c); }
+  }
+}
+
+const p2 = n => String(n).padStart(2, '0');
+export const dayISO = (d = new Date()) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+export const minuteISO = (d = new Date()) => `${dayISO(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+
+export const sortTasks = l => l.filter(t => !t.done).sort((a, b) =>
+  (b.priority === 2) - (a.priority === 2) || (a.due || '~').localeCompare(b.due || '~'));
+
+// The same document as the hub's /api/screen, made here when there is no hub.
+export function screenDoc(tasks, events, pin, now = new Date()) {
+  const to = new Date(now); to.setDate(to.getDate() + 2);
+  const from = minuteISO(now), today = dayISO(now), end = dayISO(to), open = sortTasks(tasks);
+  return {
+    date: now.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }).replace(',', ''),
+    events: events.filter(e => (e.start.length > 10 ? e.start >= from : e.start >= today) && e.start.slice(0, 10) <= end)
+      .sort((a, b) => a.start.localeCompare(b.start)).slice(0, 4),
+    tasks: open.slice(0, 6), tasks_open: open.length, pin: pin ? { text: pin } : null };
+}
+export function screenText(d) {
+  const one = s => String(s).replace(/\s+/g, ' ').trim(), l = ['D ' + one(d.date)];
+  if (d.pin) l.push('P ' + one(d.pin.text));
+  for (const e of d.events) l.push(`E ${e.start.length > 10 ? e.start.slice(11, 16) : e.start.slice(5)}  ${one(e.title)}`);
+  for (const t of d.tasks) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}`);
+  if (d.tasks_open > d.tasks.length) l.push(`T ... and ${d.tasks_open - d.tasks.length} more`);
+  return l.join('\n');
+}
+export function screenChunks(text, size = 176) {
+  const b = new TextEncoder().encode(text), out = [];
+  for (let o = 0; o === 0 || o < b.length; o += size) {
+    const part = b.subarray(o, o + size), c = new Uint8Array(part.length + 1);
+    c[0] = (o === 0 ? 1 : 0) | (o + size >= b.length ? 2 : 0);
+    c.set(part, 1); out.push(c);
+  }
+  return out;
+}
+
+export async function sha256(buf) {
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Sends one firmware image. io: command(text), data(bytes), connected(), and it calls
+// this.reply(line) for every line the device sends. show(phase, fraction) reports progress.
+export class Sender {
+  constructor(io, show) { this.io = io; this.show = show; }
+  reply(s) {
+    this.heard = Date.now();
+    const n = +s.split(' ')[1];
+    if (s.startsWith('ack ')) { if (n > this.acked) { this.acked = n; this.moved = Date.now(); } if (!this.waiting) this.show('send', n / this.size); }
+    else if (s.startsWith('sending ')) { this.waiting = true; this.show('relay', n / this.size); }
+    else if (s.startsWith('press')) { this.waiting = true; this.show(s.includes('remote') ? 'press-remote' : 'press-display'); }
+    else if (s === 'flashing') this.show('flash');
+    else if (s === 'done') this.end = '';
+    else if (s.startsWith('err ')) this.end = s.slice(4);
+  }
+  async run(name, version, img, sha) {
+    Object.assign(this, { size: img.length, acked: -1, end: null, waiting: false, heard: Date.now(), moved: Date.now() });
+    let sent = 0;
+    await this.io.command(`begin name=${name} ver=${version} size=${img.length} sha256=${sha}`);
+    while (this.end === null) {
+      if (!this.io.connected()) throw Error('the display disconnected');
+      if (Date.now() - this.heard > (this.waiting ? 160000 : 40000)) throw Error('the display stopped answering');
+      const a = this.acked;
+      if (a < 0 || sent >= img.length || sent - a >= 4096) {
+        if (a >= 0 && sent > a && Date.now() - this.moved > 1000) { sent = a; this.moved = Date.now(); }   // lost: go back
+        await new Promise(r => setTimeout(r, 5));
+        continue;
+      }
+      const part = img.subarray(sent, sent + 176), b = new Uint8Array(part.length + 4);
+      new DataView(b.buffer).setUint32(0, sent, true);
+      b.set(part, 4);
+      await this.io.data(b);
+      sent += part.length;
+    }
+    if (this.end) throw Error(this.end);
+  }
+}

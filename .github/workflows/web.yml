@@ -1,0 +1,25 @@
+# Puts the phone page (web/) and the newest firmware on the gh-pages branch, which GitHub
+# Pages serves. The firmware is copied because a page can't download release files directly.
+name: Phone page
+on:
+  push:
+    paths: ["web/**", ".github/workflows/web.yml"]
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: web
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p site/fw && cp web/* site/ && touch site/.nojekyll
+          gh release download -D site/fw -p manifest.json -p display-p5.bin -p display-p6.bin -p remote.bin
+          cd site && git init -q -b gh-pages && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Phone page from $GITHUB_SHA"
+          git push -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" gh-pages

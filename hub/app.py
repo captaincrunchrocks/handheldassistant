@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -36,6 +37,8 @@ TZ = os.environ.get("HUB_TZ", "UTC")
 TOKEN = os.environ.get("HUB_TOKEN", "")
 MCP_SECRET = os.environ.get("HUB_MCP_SECRET", "")
 PUBLIC_HOST = os.environ.get("HUB_PUBLIC_HOST", "")          # e.g. hub.example.com
+# The phone page runs on this address and may call the REST part (it still needs HUB_TOKEN).
+WEB_ORIGIN = os.environ.get("HUB_WEB_ORIGIN", "https://captaincrunchrocks.github.io")
 store = Store(os.environ.get("HUB_DB", "hub.db"))
 
 RO = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -309,13 +312,17 @@ def build_app():
     if not MCP_SECRET or len(MCP_SECRET) < 24:
         raise SystemExit("Set HUB_MCP_SECRET to a long random string (24+ characters)")
     hosts = ["127.0.0.1:*", "localhost:*"] + ([PUBLIC_HOST] if PUBLIC_HOST else [])
-    return mcp.streamable_http_app(
+    app = mcp.streamable_http_app(
         streamable_http_path=f"/mcp/{MCP_SECRET}",
         stateless_http=True,
         json_response=True,
         transport_security=TransportSecuritySettings(allowed_hosts=hosts,
                                                      allowed_origins=["https://claude.ai"]),
     )
+    app.add_middleware(CORSMiddleware, allow_origins=[WEB_ORIGIN],
+                       allow_methods=["GET", "POST", "PATCH", "DELETE"],
+                       allow_headers=["authorization", "content-type"])
+    return app
 
 
 if __name__ == "__main__":

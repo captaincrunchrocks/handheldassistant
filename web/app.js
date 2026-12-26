@@ -1,0 +1,414 @@
+import { U, Clips, Sender, wav, screenDoc, screenText, screenChunks, sortTasks, sha256, dayISO, minuteISO } from './core.js';
+
+const $ = id => document.getElementById(id);
+// Everything typed, spoken or fetched goes in as text, never as markup.
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+const uid = () => 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- data on this phone ----------
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem('ha.' + k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem('ha.' + k, JSON.stringify(v)); } catch (e) { log('Could not save: ' + e.message); } };
+let local = load('local', { tasks: [], events: [], pin: '' });
+let hub = load('hub', { url: '', token: '' });
+let remoteData = { rev: 0, tasks: [], events: [], meetings: [], screen: null }, hubState = '';
+const hubOn = () => !!(hub.url && hub.token);
+const data = () => hubOn() ? remoteData : local;
+const lines = [];
+function log(s) { lines.unshift(new Date().toLocaleTimeString() + '  ' + s); lines.length = Math.min(lines.length, 200); $('log').textContent = lines.join('\n'); }
+
+// ---------- recordings, in IndexedDB ----------
+const dbp = new Promise((ok, no) => {
+  const r = indexedDB.open('ha', 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore('clips', { keyPath: 'id' }); r.result.createObjectStore('chunks', { keyPath: ['id', 'n'] }); };
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+async function db(store, mode, f) {
+  const d = await dbp;
+  return new Promise((ok, no) => { const t = d.transaction(store, mode), r = f(t.objectStore(store)); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error); });
+}
+const range = id => IDBKeyRange.bound([id, 0], [id, 1e9]);
+let clips = [], open = null;
+
+// Audio is written every 5 s while recording, so closing the page loses little.
+let pending = [], chunkN = 0, writing = Promise.resolve();
+function flush(c) {
+  if (!pending.length) return;
+  const b = new Uint8Array(pending.length * 166), n = chunkN++;
+  pending.forEach((p, i) => b.set(p, i * 166)); pending = [];
+  const row = { ...c };
+  writing = writing.then(() => db('chunks', 'readwrite', s => s.put({ id: c.id, n, b }))).then(() => db('clips', 'readwrite', s => s.put(row)))
+    .catch(e => { log('Could not save audio: ' + e); toast('The phone could not save the recording. Is storage full?'); });
+}
+const rec = new Clips({
+  open(c) { pending = []; chunkN = 0; render(); },
+  packet(c, b) { pending.push(b); if (pending.length >= 250) flush(c); },
+  async close(c) {
+    flush(c); render();
+    if (!c.packets) return;
+    await writing;
+    log(`${c.kind}: ${(c.packets * 0.02).toFixed(1)} s saved`);
+    clips = await db('clips', 'readonly', s => s.getAll());
+    render(); renderClips();
+    if (hubOn()) upload(c.id);
+  }
+});
+const clipWav = async id => wav((await db('chunks', 'readonly', s => s.getAll(range(id)))).map(r => r.b));
+
+async function upload(id) {
+  const c = clips.find(x => x.id === id);
+  if (!c || c.busy) return;
+  c.busy = true; renderClips();
+  try {
+    const w = await clipWav(id), q = new URLSearchParams({ kind: c.kind, started_at: new Date(c.start).toISOString(), ended_at: new Date(c.end || c.start).toISOString() });
+    const r = await api('api/audio?' + q, { method: 'POST', body: w.blob, headers: { 'Content-Type': 'audio/wav' } });
+    c.text = r.transcript || ''; c.reply = r.reply || ''; c.error = '';
+  } catch (e) { c.error = 'Not sent to the hub: ' + e.message; log(c.error); }
+  delete c.busy;
+  await db('clips', 'readwrite', s => s.put(c));
+  await refresh(); renderClips();
+}
+
+// ---------- hub ----------
+async function api(path, o = {}) {
+  const r = await fetch(hub.url.replace(/\/*$/, '/') + path, { ...o, headers: { Authorization: 'Bearer ' + hub.token, ...o.headers } });
+  if (r.status === 401) throw Error('the token is wrong');
+  if (!r.ok) throw Error(r.status === 501 ? 'the hub has no speech-to-text' : 'the hub answered ' + r.status);
+  return r.json();
+}
+const send = (path, method, body) => api(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
+let refreshing = null;
+const refresh = () => refreshing ||= doRefresh().finally(() => refreshing = null);
+async function doRefresh() {
+  if (hubOn()) try {
+    for (const k of ['tasks', 'events']) while (local[k].length) {      // made before the hub was set up
+      const { id, done, ...row } = local[k][0];
+      if (!done) await send('api/' + k, 'POST', row);
+      local[k].shift(); save('local', local);
+    }
+    const s = await api('api/sync?since=' + remoteData.rev);
+    for (const k of ['tasks', 'events', 'meetings']) {
+      const m = new Map(remoteData[k].map(x => [x.id, x]));
+      for (const x of s[k]) x.deleted ? m.delete(x.id) : m.set(x.id, x);
+      remoteData[k] = [...m.values()];
+    }
+    remoteData.rev = s.rev;
+    remoteData.screen = await api('api/screen');
+    hubState = 'Connected';
+  } catch (e) { hubState = 'Not reached: ' + e.message; log('Hub: ' + e.message); }
+  render(); push();
+}
+async function change(k, id, method, body) {           // task / event edits, here or on the hub
+  if (hubOn()) {
+    try { await send(`api/${k}${id ? '/' + id : ''}`, method, body); } catch (e) { toast('Not saved: ' + e.message); return false; }
+    await refresh(); return true;
+  }
+  const i = local[k].findIndex(x => x.id === id);
+  if (method === 'POST') local[k].push({ id: uid(), done: false, priority: 1, ...body });
+  else if (i >= 0) method === 'DELETE' ? local[k].splice(i, 1) : Object.assign(local[k][i], body);
+  save('local', local); render(); push();
+  return true;
+}
+const doc = () => hubOn() && remoteData.screen || screenDoc(local.tasks, local.events, local.pin);
+
+// ---------- Bluetooth ----------
+let device = null, ch = {}, state = 'off', wanted = false, fw = {}, remoteSeen = 0, shown = null, sender = null;
+let chain = Promise.resolve();
+// One write at a time: browsers refuse overlapping ones.
+const write = (c, b) => { const p = chain.then(() => (c.writeValueWithResponse || c.writeValue).call(c, b)); chain = p.catch(() => {}); return p; };
+const enc = s => new TextEncoder().encode(s);
+const bytes = v => new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength));
+const text = v => new TextDecoder().decode(v);
+const why = e => e?.message || (typeof e === 'object' ? e?.name : 'Bluetooth error ' + e) || 'unknown error';
+
+async function connect() {
+  if (!navigator.bluetooth) { $('nobt').hidden = false; return; }
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [U.svc] }], optionalServices: [U.svc, U.ota] });
+  } catch (e) {
+    log('Picker: ' + why(e));
+    if (e?.name !== 'NotFoundError') toast('No display chosen: ' + why(e));
+    return;
+  }
+  device.addEventListener('gattserverdisconnected', gone);
+  wanted = true;
+  link();
+}
+let linking = false;
+async function link() {
+  if (linking || !device || !wanted || document.hidden) return;
+  linking = true;
+  let delay = 1000;
+  while (wanted && !document.hidden && state !== 'on') {
+    state = 'busy'; render();
+    try {
+      const g = await device.gatt.connect(), s = await g.getPrimaryService(U.svc), c = {};
+      for (const k of ['audio', 'status', 'ctrl', 'screen']) c[k] = await s.getCharacteristic(U[k]).catch(() => null);
+      if (!c.audio || !c.status) throw Error('this is not the assistant display');
+      try {
+        const o = await g.getPrimaryService(U.ota);
+        for (const k of ['otaCtrl', 'otaData', 'otaInfo']) c[k] = await o.getCharacteristic(U[k]);
+        await listen(c.otaCtrl, v => sender?.reply(text(v)));
+      } catch { c.otaCtrl = null; }                    // firmware from before 0.4
+      ch = c;
+      await listen(c.status, v => status(text(v)));
+      await listen(c.audio, v => rec.packet(bytes(v)));
+      state = 'on'; shown = null;
+      log('Connected');
+      await readFw(); awake(); push();
+    } catch (e) {
+      log('Connect: ' + why(e)); state = 'off';
+      try { device.gatt.disconnect(); } catch {}
+      render();
+      await sleep(delay); delay = Math.min(delay * 2, 15000);
+    }
+  }
+  linking = false; render();
+}
+async function listen(c, f) { c.addEventListener('characteristicvaluechanged', e => f(e.target.value)); await c.startNotifications(); }
+function gone() {
+  if (state !== 'on') return;
+  state = 'off'; ch = {}; fw = {}; remoteSeen = 0;
+  log('Disconnected'); rec.finish(); render();
+  if (wanted) setTimeout(link, 500);
+}
+function drop() {
+  try { device?.gatt.disconnect(); } catch {}
+  gone();
+}
+function status(t) {
+  remoteSeen = Date.now();
+  if (!/^(idle|rec|ptt) /.test(t)) log(t);
+  rec.status(t); render();
+}
+async function readFw() {
+  fw = {};
+  if (!ch.otaInfo) return;
+  try { for (const p of text(await ch.otaInfo.readValue()).split(';')) { const [n, v] = p.split(' '); if (v) fw[n] = v; } } catch (e) { log('Version: ' + why(e)); }
+}
+async function command(s) {
+  if (state !== 'on' || !ch.ctrl) return toast('Connect the display first');
+  try { await write(ch.ctrl, enc(s)); } catch (e) { toast('The display did not answer: ' + why(e)); }
+}
+// The e-ink flashes on every redraw, so send only what changed, once things settle.
+let pushT = 0;
+function push() {
+  clearTimeout(pushT);
+  pushT = setTimeout(async () => {
+    const t = screenText(doc());
+    if (state !== 'on' || !ch.screen || t === shown || sender) return;
+    try { for (const c of screenChunks(t)) await write(ch.screen, c); shown = t; } catch (e) { log('Screen: ' + why(e)); }
+    render();
+  }, 800);
+}
+
+// Leaving the page: hang up, so the display keeps the audio instead of sending it to a sleeping page.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (state === 'on' && !sender) drop(); }
+  else { link(); awake(); refresh(); }
+});
+async function awake() {
+  try { navigator.bluetooth?.setScreenDimEnabled?.(false); } catch {}      // Bluefy's own way
+  try { await navigator.wakeLock?.request('screen'); } catch {}
+}
+
+// ---------- updates ----------
+let manifest = null, fwMsg = '', fwPart = null, fwBad = false;
+async function check() {
+  try {
+    const r = await fetch('fw/manifest.json', { cache: 'no-store' });
+    if (!r.ok) throw Error('no release here yet');
+    manifest = await r.json();
+  } catch (e) { fwMsg = 'Could not check: ' + e.message; }
+  renderFw();
+}
+const PHASE = { send: 'Sending to the display', relay: 'The display is sending it to the remote', 'press-remote': "Press the remote's button to install",
+  'press-display': 'Press KEY1 on the display to install', flash: 'Installing. Keep it powered.' };
+async function install(name) {
+  if (sender || rec.recording) return;
+  const it = manifest.firmware[name], io = {
+    connected: () => state === 'on', command: s => write(ch.otaCtrl, enc(s)), data: b => write(ch.otaData, b) };
+  fwBad = false;
+  sender = new Sender(io, (p, f) => { fwMsg = PHASE[p]; fwPart = f ?? null; renderFw(); });
+  fwMsg = 'Downloading'; fwPart = null; renderFw(); $('fw').previousElementSibling.scrollIntoView({ block: 'start' });
+  try {
+    const r = await fetch('fw/' + it.file, { cache: 'no-store' });
+    if (!r.ok) throw Error('the download failed');
+    const img = new Uint8Array(await r.arrayBuffer());
+    if (await sha256(img) !== it.sha256) throw Error('the download is damaged');
+    await sender.run(name, manifest.version, img, it.sha256);
+    fwMsg = `Installed ${manifest.version}. It is restarting.`;
+  } catch (e) { fwBad = true; fwMsg = `Not updated: ${why(e)}. The old software is still there.`; log(fwMsg); }
+  sender = null; fwPart = null; renderFw();
+  if (!fwBad && name === 'remote') for (let i = 0; i < 6 && fw.remote !== manifest.version; i++) { await sleep(5000); await readFw(); renderFw(); }
+}
+
+// ---------- screen ----------
+let view = 'today', editing = null;
+const day = s => { const d = s.slice(0, 10), t = new Date(); if (d === dayISO(t)) return 'Today'; t.setDate(t.getDate() + 1); if (d === dayISO(t)) return 'Tomorrow';
+  return new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); };
+const when = s => s ? day(s) + (s.length > 10 ? ' ' + s.slice(11, 16) : '') : '';
+const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const empty = t => el('li', {}, el('span', { className: 'dim', textContent: t }));
+
+function render() {
+  for (const v of ['today', 'recordings', 'device']) $(v).hidden = v !== view;
+  document.querySelectorAll('nav button').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const on = state === 'on', label = on ? (shown !== null ? 'Display synced' : 'Connected') : state === 'busy' ? 'Connecting…' : 'Connect display';
+  document.querySelectorAll('.link').forEach(b => { b.className = 'pill link' + (on ? ' on' : ''); b.replaceChildren(el('i', { className: 'dot' }), label); });
+  $('connect').textContent = on ? 'Disconnect' : state === 'busy' ? 'Connecting…' : 'Connect display';
+  $('connect').disabled = !!sender;
+  $('s-display').textContent = on ? 'Connected' : 'Not connected'; $('s-display').className = on ? 'good' : '';
+  const heard = on && Date.now() - remoteSeen < 6000;
+  $('s-remote').textContent = heard ? 'Linked' : on ? 'Not heard from' : '–'; $('s-remote').className = heard ? 'good' : '';
+  const r = rec.recording;
+  $('rec').hidden = !r;
+  if (r) { $('reckind').textContent = r.kind === 'ptt' ? 'Listening' : 'Recording a meeting'; $('recstop').hidden = r.kind === 'ptt'; $('rectime').textContent = mmss((Date.now() - r.start) / 1000); }
+  $('meet').textContent = r?.kind === 'meeting' ? 'Stop meeting' : 'Start meeting'; $('meet').className = 'wide ' + (r?.kind === 'meeting' ? 'stop' : 'main'); $('meet').disabled = !on;
+  renderLists(); renderEink(); renderFw();
+  $('hubstate').textContent = hubOn() ? hubState || 'Connecting…' : 'Off';
+}
+function renderLists() {
+  const d = data(), today = dayISO(), pinNow = doc().pin?.text || '';
+  const key = JSON.stringify([d.tasks, d.events, today, pinNow, editing]);
+  if (renderLists.key === key) return;                 // status lines come every 2 s: leave the page alone
+  renderLists.key = key;
+  const ev = d.events.filter(e => e.start.slice(0, 10) >= today).sort((a, b) => a.start.localeCompare(b.start));
+  const row = (k, x, lead, sub) => el('li', {}, lead, el('button', { className: 'plain t', style: 'justify-content:start;font-weight:400;color:inherit;padding:4px 0;display:block', onclick: () => edit(k, x), title: 'Edit' },
+    x.title, sub ? el('small', { textContent: sub }) : null), el('button', { className: 'plain', textContent: 'Delete', ariaLabel: 'Delete ' + x.title, onclick: () => remove(k, x) }));
+  $('events').replaceChildren(...ev.length ? ev.map(e => row('events', e, el('span', { className: 'time', textContent: e.start.length > 10 ? e.start.slice(11, 16) : 'All day' }), day(e.start) + (e.location ? ' · ' + e.location : ''))) : [empty('Nothing coming up')]);
+  const ts = sortTasks(d.tasks);
+  $('tasks').replaceChildren(...ts.length ? ts.map(t => row('tasks', t, el('button', { className: 'plain', ariaLabel: 'Mark done: ' + t.title, onclick: async () => {
+    if (await change('tasks', t.id, 'PATCH', { done: true })) toast('Done: ' + t.title, 'Undo', () => change('tasks', t.id, 'PATCH', { done: false })); } }, el('span', { className: 'box' })),
+    [when(t.due), { claude: 'from Claude', meeting: 'from a meeting', voice: 'by voice' }[t.source]].filter(Boolean).join(' · '))) : [empty('No open tasks')]);
+  if (document.activeElement !== $('pin')) $('pin').value = pinNow;
+  $('addtask').textContent = editing?.k === 'tasks' ? 'Save task' : 'Add task'; $('addevent').textContent = editing?.k === 'events' ? 'Save event' : 'Add event';
+}
+function edit(k, x) {
+  const s = (k === 'tasks' ? x.due : x.start) || '';
+  editing = { k, id: x.id }; $('title').value = x.title; $('day').value = s.slice(0, 10); $('clock').value = s.slice(11, 16);
+  $('title').focus(); render();
+}
+async function remove(k, x) {
+  const { id, rev, deleted, ...body } = x;
+  if (await change(k, x.id, 'DELETE')) toast('Deleted: ' + x.title, 'Undo', () => change(k, null, 'POST', body));
+}
+async function submit(k) {
+  const title = $('title').value.trim(); let d = $('day').value; const t = $('clock').value;
+  if (!title) return $('title').focus();
+  if (t && !d) d = dayISO();
+  if (k === 'events' && !d) { toast('Choose a date for the event'); return $('day').focus(); }
+  const at = d ? d + (t ? 'T' + t : '') : '', body = k === 'tasks' ? { title, due: at } : { title, start: at };
+  const e = editing?.k === k ? editing.id : null;
+  if (await change(k, e, e ? 'PATCH' : 'POST', body)) {
+    if (editing && !e) await change(editing.k, editing.id, 'DELETE');      // turned a task into an event, or back
+    editing = null; for (const i of ['title', 'day', 'clock']) $(i).value = ''; render();
+  }
+}
+function renderEink() {
+  const l = screenText(doc()).split('\n').map(s => [...s].map(c => c.codePointAt(0) < 128 ? c : '?').join('')), out = [];
+  for (const s of l) { const t = s.slice(2); out.push(s[0] === 'D' ? el('b', { textContent: t }) : el('p', { textContent: (s[0] === 'T' ? '☐ ' : '') + t, className: s[0] === 'P' ? 'pin' : '' })); }
+  const r = rec.recording;
+  out.push(el('p', { className: 'bar', textContent: `Remote: ${Date.now() - remoteSeen < 6000 ? 'linked' : 'searching'}   Phone: ${state === 'on' ? 'linked' : '-'}` }), el('b', { textContent: r ? (r.kind === 'ptt' ? 'Listening...' : 'REC') : 'Hold the remote button to talk' }));
+  $('eink').replaceChildren(...out);
+}
+function renderFw() {
+  const k = Object.keys(fw), out = [];
+  if (fwMsg) out.push(el('p', { textContent: fwMsg, className: fwBad ? 'warn' : '', style: 'margin-bottom:8px;font-weight:600' }));
+  if (fwPart != null) out.push(el('progress', { value: fwPart, max: 1 }));
+  if (state !== 'on') out.push(el('p', { className: 'dim', textContent: 'Connect the display to see its version.' }));
+  else if (!k.length) out.push(el('p', { className: 'dim', textContent: 'This display needs one install over USB before it can update from here.' }));
+  else for (const n of k.sort()) {
+    const nv = manifest?.firmware[n] && manifest.version, b = el('div', { className: 'kv', style: 'align-items:center' }, el('span', { textContent: `${n === 'remote' ? 'Remote' : 'Display'} ${fw[n]}` }));
+    b.append(nv && nv !== fw[n] ? el('button', { textContent: 'Update to ' + nv, disabled: !!sender || !!rec.recording, onclick: () => install(n) }) : el('span', { textContent: nv ? 'Up to date' : '', className: 'good' }));
+    out.push(b);
+  }
+  if (k.length && !fw.remote) out.push(el('p', { className: 'dim', textContent: 'Remote: not linked, or needs its first install over USB.' }));
+  out.push(el('div', { className: 'row' }, sender ? el('button', { textContent: 'Cancel update', onclick: () => ch.otaCtrl && write(ch.otaCtrl, enc('abort')).catch(() => {}) })
+    : el('button', { textContent: 'Check for updates', onclick: async () => { fwMsg = ''; fwBad = false; await readFw(); check(); } })));
+  $('fw').replaceChildren(...out);
+}
+let playing = null, playURL = '';
+function renderClips() {
+  const l = [...clips].sort((a, b) => b.start - a.start);
+  $('clips').replaceChildren(...l.length ? l.map(c => el('li', { style: 'flex-wrap:wrap;padding-block:10px' },
+    el('span', { className: 't' }, c.kind === 'ptt' ? 'Voice note' : 'Meeting', el('small', { textContent: `${when(minuteISO(new Date(c.start)))} · ${mmss(c.packets * 0.02)}` })),
+    el('button', { textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }), el('button', { textContent: 'Share', onclick: () => share(c) }),
+    el('button', { className: 'plain', textContent: open === c.id ? 'Really delete?' : 'Delete', onclick: () => delClip(c) }),
+    playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null,
+    c.busy ? el('small', { textContent: 'Sending to the hub…' }) : null,
+    c.text || c.reply ? el('span', { className: 't', style: 'flex-basis:100%', textContent: [c.text, c.reply].filter(Boolean).join('\n'), }) : null,
+    c.error || (hubOn() && !c.text && !c.busy) ? el('span', { style: 'flex-basis:100%' }, el('small', { textContent: c.error || '' }), hubOn() ? el('button', { textContent: 'Send to hub', onclick: () => upload(c.id) }) : null) : null))
+    : [empty('None yet')]);
+  $('meetings').replaceChildren(...(hubOn() ? [...remoteData.meetings].sort((a, b) => (b.started_at || '').localeCompare(a.started_at || '')) : []).flatMap((m, i) => [i ? null : el('h2', { textContent: 'Meeting notes' }),
+    el('div', { className: 'card' }, el('b', { textContent: m.title || 'Meeting' }), el('p', { textContent: m.summary || '' }), ...(m.decisions || []).map(d => el('p', { className: 'dim', textContent: 'Decided: ' + d })),
+      ...(m.action_items || []).map((a, n) => el('div', { className: 'kv', style: 'align-items:center' }, el('span', { textContent: a.title }), el('button', { textContent: a.task_id ? 'Added' : 'Add task', onclick: async () => {
+        try { await send(`api/meetings/${m.id}/items/${n}`, 'POST', { accept: !a.task_id }); await refresh(); renderClips(); } catch (e) { toast('Not saved: ' + e.message); } } }))))]).filter(Boolean));
+}
+async function play(c) {
+  URL.revokeObjectURL(playURL); playURL = '';
+  if (playing === c.id) playing = null;
+  else { const w = await clipWav(c.id); playURL = URL.createObjectURL(w.blob); playing = c.id; if (w.lost) log(`${w.lost} packets missing, filled with silence`); }
+  renderClips();
+}
+// iOS shares only straight from a tap, so the file is made first and offered again if that took too long.
+async function share(c) {
+  const name = `${c.kind === 'ptt' ? 'note' : 'meeting'}_${minuteISO(new Date(c.start)).replace(/[-:]/g, '').replace('T', '_')}.wav`;
+  const f = new File([(await clipWav(c.id)).blob], name, { type: 'audio/wav' });
+  const go = async () => { try { await navigator.share({ files: [f] }); return true; } catch (e) { return e.name === 'AbortError'; } };
+  if (navigator.canShare?.({ files: [f] })) { if (!await go()) toast('Ready to share', 'Share', go); return; }
+  const a = el('a', { href: URL.createObjectURL(f), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function delClip(c) {
+  if (open !== c.id) { open = c.id; renderClips(); setTimeout(() => { if (open === c.id) { open = null; renderClips(); } }, 4000); return; }
+  open = null; if (playing === c.id) playing = null;
+  await db('chunks', 'readwrite', s => s.delete(range(c.id))); await db('clips', 'readwrite', s => s.delete(c.id));
+  clips = clips.filter(x => x.id !== c.id); renderClips();
+}
+let toastT = 0;
+function toast(s, act, f) {
+  const [t, b] = $('toast').children;
+  t.textContent = s; b.textContent = act || 'OK'; b.onclick = () => { $('toast').hidden = true; f?.(); };
+  $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 7000);
+}
+
+// ---------- start ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { view = b.dataset.v; render(); renderClips(); document.querySelector('main').scrollTop = 0; });
+document.querySelectorAll('.link').forEach(b => b.onclick = () => { if (state === 'off') connect(); else { view = 'device'; render(); } });
+$('connect').onclick = () => { if (state === 'off') connect(); else { wanted = false; drop(); state = 'off'; render(); } };
+$('recstop').onclick = () => command('stop');
+$('meet').onclick = () => command(rec.recording?.kind === 'meeting' ? 'stop' : 'start');
+$('add').onsubmit = e => { e.preventDefault(); submit(editing?.k || 'tasks'); };
+$('addtask').onclick = e => { e.preventDefault(); submit('tasks'); };
+$('addevent').onclick = () => submit('events');
+async function setPin(t) {
+  if (hubOn()) try {
+    const old = remoteData.screen?.pin?.id;
+    if (old) await send('api/pins/' + old, 'DELETE');
+    if (t) await send('api/pins', 'POST', { text: t });
+    await refresh();
+  } catch (e) { toast('Not saved: ' + e.message); }
+  else { local.pin = t; save('local', local); render(); push(); }
+}
+$('pinform').onsubmit = e => { e.preventDefault(); $('pin').blur(); setPin($('pin').value.trim()); };
+$('unpin').onclick = () => { $('pin').value = ''; setPin(''); };
+$('huburl').value = hub.url; $('hubtoken').value = hub.token;
+$('hubform').onsubmit = e => {
+  e.preventDefault();
+  const url = $('huburl').value.trim(), token = $('hubtoken').value.trim();
+  if (!/^https:\/\//.test(url) && !/^http:\/\/localhost/.test(url)) return toast('The address must start with https://');
+  if (!token) return toast('Enter the token');
+  hub = { url, token }; save('hub', hub); hubState = ''; remoteData = { rev: 0, tasks: [], events: [], meetings: [], screen: null }; render(); refresh();
+};
+$('huboff').onclick = () => { hub = { url: '', token: '' }; save('hub', hub); $('huburl').value = $('hubtoken').value = ''; render(); renderClips(); push(); };
+const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('Could not copy'); } };
+$('copy').onclick = () => copy(location.href);
+$('copylog').onclick = () => copy(lines.join('\n'));
+$('nobt').hidden = !!navigator.bluetooth;
+navigator.storage?.persist?.().catch(() => {});
+render(); check();
+dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
+refresh();
+setInterval(() => { if (rec.recording || state === 'on') render(); }, 1000);
+setInterval(() => { if (!document.hidden) refresh(); }, 30000);

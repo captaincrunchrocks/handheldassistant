@@ -23,6 +23,12 @@ async def main():
             check((await c.get("/health")).status_code == 200, "health")
             check((await c.get("/api/sync")).status_code == 401, "REST refuses a missing token")
 
+            pre = {"access-control-request-method": "PATCH", "access-control-request-headers": "authorization,content-type"}
+            r = await c.options("/api/tasks/x", headers={"origin": app.WEB_ORIGIN, **pre})
+            check(r.headers.get("access-control-allow-origin") == app.WEB_ORIGIN, "phone page may call REST")
+            r = await c.options("/api/tasks/x", headers={"origin": "https://example.com", **pre})
+            check("access-control-allow-origin" not in r.headers, "other pages may not")
+
             r = await c.post("/api/tasks", headers=H, json={"title": "Call the landlord", "due": "2026-12-23"})
             check(r.status_code in (200, 201) and r.json()["title"] == "Call the landlord", "create task")
             tid = r.json()["id"]

@@ -1,0 +1,103 @@
+// Drives the phone page in Chromium against a pretend display: node tests/web/test_web.cjs [shots-dir]
+// Checks audio against tools/meeting_recv.py's decoder (app/Checks/make_packets.py).
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
+const { execFileSync } = require('child_process'), crypto = require('crypto');
+const root = path.join(__dirname, '../..'), shots = process.argv[2], tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'web'));
+execFileSync('python3', ['-B', path.join(root, 'app/Checks/make_packets.py')], { cwd: tmp });
+const packets = fs.readFileSync(tmp + '/packets.bin'), pcm = fs.readFileSync(tmp + '/pcm.bin'), img = crypto.randomBytes(60000);
+const manifest = { version: '9.9.9', firmware: Object.fromEntries(['display-p5', 'remote'].map(n => [n, { file: n + '.bin', size: img.length, sha256: crypto.createHash('sha256').update(img).digest('hex') }])) };
+const type = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json' };
+const srv = http.createServer((q, r) => {
+  const p = q.url.split('?')[0];
+  if (p === '/fw/manifest.json') return r.end(JSON.stringify(manifest));
+  if (/^\/fw\/.*bin$/.test(p)) return r.end(img);
+  const f = path.join(root, 'web', p === '/' ? 'index.html' : path.basename(p));
+  if (!fs.existsSync(f)) { r.statusCode = 404; return r.end(); }
+  r.setHeader('content-type', type[path.extname(f)] || 'text/plain'); r.end(fs.readFileSync(f));
+});
+const ok = (c, w) => { console.log((c ? 'ok   ' : 'FAIL ') + w); if (!c) process.exitCode = 1; };
+
+// Behaves like Bluefy: no writeValueWithResponse / WithoutResponse, and no overlapping writes.
+function fake() {
+  const id = n => `7a1e0${n}-4d2b-4c1e-9b8a-6a5f00c0ffee`, T = window.T = { screens: [], cmds: [], ota: null, overlap: false, drops: 0 };
+  let busy = false, on = false;
+  const mk = (n, w) => { const c = new EventTarget(); c.notifying = false;
+    c.startNotifications = async () => { c.notifying = true; };
+    c.writeValue = async b => { if (busy) T.overlap = true; busy = true; await new Promise(r => setTimeout(r, 0)); busy = false; w?.(new Uint8Array(b)); };
+    c.say = b => { if (!c.notifying || !on) return; c.value = new DataView(typeof b === 'string' ? new TextEncoder().encode(b).buffer : new Uint8Array(b).buffer); c.dispatchEvent(new Event('characteristicvaluechanged')); };
+    c.readValue = async () => new DataView(new TextEncoder().encode('display-p5 0.4.1;remote 0.4.1').buffer);
+    return c; };
+  let buf = [];
+  const C = { [id('002')]: mk(), [id('003')]: mk(), [id('004')]: mk('', b => T.cmds.push(new TextDecoder().decode(b))),
+    [id('005')]: mk('', b => { if (b[0] & 1) buf = []; buf.push(...b.slice(1)); if (b[0] & 2) T.screens.push(new TextDecoder().decode(new Uint8Array(buf))); }),
+    [id('204')]: mk() };
+  const oc = C[id('202')] = mk('', b => { const s = new TextDecoder().decode(b); if (s === 'abort') return oc.say('err cancelled');
+    const m = s.match(/name=(\S+) ver=(\S+) size=(\d+) sha256=(\w+)/); T.ota = { name: m[1], size: +m[3], got: [], lost: 0 }; oc.say('ack 0'); });
+  C[id('203')] = mk('', b => { const o = T.ota, off = new DataView(b.buffer).getUint32(0, true);
+    if (o.lost < 2 && off > 9000 * (o.lost + 1)) { o.lost++; return; }          // lose two packets
+    if (off !== o.got.length) return oc.say('ack ' + o.got.length);
+    o.got.push(...b.slice(4));
+    if (o.got.length % 1024 < 240 || o.got.length === o.size) oc.say('ack ' + o.got.length);
+    if (o.got.length === o.size) { oc.say('press display'); setTimeout(() => { oc.say('flashing'); oc.say('done'); }, 700); } });
+  T.audio = C[id('002')]; T.status = C[id('003')];
+  const dev = new EventTarget();
+  const gatt = { connect: async () => { on = true; return gatt; }, disconnect() { if (!on) return; on = false; T.drops++; Object.values(C).forEach(c => c.notifying = false); dev.dispatchEvent(new Event('gattserverdisconnected')); },
+    getPrimaryService: async () => ({ getCharacteristic: async u => { if (!C[u]) throw Error('none'); return C[u]; } }) };
+  dev.gatt = gatt; T.dev = dev;
+  Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => dev, setScreenDimEnabled: v => T.dim = v } });
+}
+
+(async () => {
+  await new Promise(r => srv.listen(0, r));
+  const url = `http://localhost:${srv.address().port}/`, b = await chromium.launch(), errs = [];
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = global.pg = await ctx.newPage(); global.errs = errs; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  await p.addInitScript(fake); await p.goto(url);
+  const shot = n => shots && p.screenshot({ path: `${shots}/${n}.png` });
+  const add = async (t, d, c, ev) => { await p.fill('#title', t); await p.fill('#day', d || ''); await p.fill('#clock', c || ''); await p.click(ev ? '#addevent' : '#addtask'); };
+  const now = new Date(), tm = new Date(+now + 864e5), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  await add('Send the price list', iso(tm)); await add('اطبع خمسين كتالوج'); await add('<b>Call Karim</b>'); await add('Supplier call', iso(tm), '10:30', true);
+  await p.click('#today .link'); await p.waitForFunction(() => T.screens.length);
+  let s = await p.evaluate(() => T.screens.at(-1));
+  ok(/^D \w{3} \d\d \w{3}\n/.test(s) && s.includes('E 10:30  Supplier call') && s.includes('T <b>Call Karim</b>'), 'screen text sent: ' + JSON.stringify(s));
+  ok(await p.locator('#tasks b').count() === 0, 'typed text is never markup');
+  await p.waitForTimeout(300); await shot('today');
+  const n = await p.evaluate(() => T.screens.length);
+  await p.click('[aria-label="Mark done: Send the price list"]'); await p.waitForFunction(n => T.screens.length > n, n);
+  ok(!(await p.evaluate(() => T.screens.at(-1))).includes('price list'), 'finished task leaves the display');
+  await p.click('#toast button'); await p.waitForFunction(() => T.screens.at(-1).includes('price list')); ok(true, 'undo brings it back');
+  await p.reload(); ok(await p.locator('#tasks li').count() === 3, 'tasks survive a reload');
+
+  await p.click('nav [data-v=recordings]'); await p.click('#recordings .link'); await p.waitForFunction(() => T.status.notifying && T.audio.notifying);
+  await p.waitForTimeout(100);
+  // stop overtakes the last packets, as on the real display
+  await p.evaluate(async raw => { const P = i => raw.slice(i * 166, i * 166 + 166), n = raw.length / 166; T.status.say('start mode=meeting rate=16000');
+    for (let i = 0; i < n - 20; i++) T.audio.say(P(i)); await new Promise(r => setTimeout(r, 200)); }, [...packets]);
+  ok(await p.isVisible('#rec') && await p.textContent('#meet') === 'Stop meeting', 'recording banner shows'); await shot('recording');
+  await p.click('#recstop'); await p.waitForTimeout(50); ok(await p.evaluate(() => T.cmds.at(-1) === 'stop'), 'stop is sent');
+  await p.evaluate(async raw => { const P = i => raw.slice(i * 166, i * 166 + 166), n = raw.length / 166; T.status.say('stop mode=meeting');
+    await new Promise(r => setTimeout(r, 1700)); for (let i = n - 20; i < n; i++) T.audio.say(P(i)); }, [...packets]);
+  await p.waitForSelector('#clips button'); ok(await p.locator('#clips li').count() === 1, 'one recording, late packets included');
+  await p.click('#clips button:text("Play")'); await p.waitForSelector('audio');
+  const got = Buffer.from(await p.evaluate(async () => [...new Uint8Array(await (await fetch(document.querySelector('audio').src)).arrayBuffer())]));
+  ok(got.subarray(44).equals(pcm), `WAV equals the Python decoder's output (${pcm.length / 2} samples)`);
+  await p.evaluate(raw => { for (let i = 0; i < 30; i++) { const q = raw.slice(i * 166, i * 166 + 166); q[5] = 3; T.audio.say(q); } }, [...packets]);
+  await p.waitForFunction(() => document.querySelectorAll('#clips li').length === 2, null, { timeout: 6000 }); ok(true, 'a backlog clip with no start is kept');
+  await shot('recordings');
+
+  const hide = h => p.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, value: h }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+  const d0 = await p.evaluate(() => T.drops); await hide(true); ok(await p.evaluate(() => T.drops) === d0 + 1, 'leaving the page hangs up');
+  await hide(false); await p.waitForFunction(() => T.audio.notifying); ok(true, 'coming back reconnects by itself');
+  ok(await p.evaluate(() => T.dim) === false, 'asks Bluefy to keep the screen on');
+
+  await p.click('nav [data-v=device]'); await p.waitForSelector('text=Update to 9.9.9'); await p.waitForTimeout(200); await shot('device');
+  await p.click('#fw .kv:has-text("Display") button'); await p.waitForSelector('text=Press KEY1', { timeout: 30000 }); await shot('update');
+  await p.waitForSelector('text=Installed 9.9.9');
+  ok(Buffer.from(await p.evaluate(() => T.ota.got)).equals(img) && await p.evaluate(() => T.ota.lost) === 2, 'update image arrives whole after two lost packets');
+  ok(!await p.evaluate(() => T.overlap), 'writes never overlap');
+  for (const w of [320, 390, 760]) { await p.setViewportSize({ width: w, height: 800 }); for (const v of ['today', 'recordings', 'device']) { await p.click(`nav [data-v=${v}]`); if (await p.evaluate(() => document.querySelector('main').scrollWidth > document.querySelector('main').clientWidth)) ok(false, `sideways scroll in ${v} at ${w}`); } }
+
+  const q = await ctx.newPage(); await q.goto(url); ok(await q.isVisible('#nobt'), 'without Bluetooth it points to Bluefy');
+  ok(!errs.length, 'no page errors ' + errs.join(' | '));
+  await b.close(); srv.close();
+})().catch(async e => { console.error(await global.pg.textContent('#log'), global.errs); console.error(e); process.exit(1); });

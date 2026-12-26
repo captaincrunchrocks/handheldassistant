@@ -242,7 +242,7 @@ void otaSetup(BLEServer *srv) {
   otaCtrl = s->createCharacteristic(OTA_CTRL_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_NOTIFY);
   otaCtrl->addDescriptor(new BLE2902());
   otaCtrl->setCallbacks(new OtaCtrlCB());
-  BLECharacteristic *d = s->createCharacteristic(OTA_DATA_UUID, BLECharacteristic::PROPERTY_WRITE_NR);
+  BLECharacteristic *d = s->createCharacteristic(OTA_DATA_UUID, BLECharacteristic::PROPERTY_WRITE_NR | BLECharacteristic::PROPERTY_WRITE);   // Bluefy only writes with a response
   d->setCallbacks(new OtaDataCB());
   otaInfo = s->createCharacteristic(OTA_INFO_UUID, BLECharacteristic::PROPERTY_READ);
   otaInfo->setValue(FW_NAME " " FW_VERSION);

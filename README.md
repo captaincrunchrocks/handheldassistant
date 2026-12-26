@@ -14,9 +14,11 @@ read the same data in a chat through a connector, and pin things to the screen.
 
 **Status: v0.4.**
 - **Display:** bench Stages 1–4 have passed on the EE04.
-- **Remote:** parts bought; its bench stages (11–14) come next.
+- **Remote:** bench Stages 11–13 have passed.
 - **Hub:** runs offline tests; real extraction is the next step (Stage 15).
-- **iPhone app:** an uncompiled draft.
+- **Phone page** (`web/`): opened in the Bluefy browser on the iPhone; passes its tests
+  against a pretend display, not yet tried on a phone. See below.
+- **Native iPhone app** (`app/`): builds, but needs signing to install, so the page is used instead.
 - **Cases:** drafts, not yet printed.
 
 ## Architecture
@@ -29,6 +31,24 @@ read the same data in a chat through a connector, and pin things to the screen.
 
 On the bench, the Pi runs `tools/meeting_recv.py` and `tools/screen_push.py` in
 place of the app.
+
+## Phone page
+
+`web/` is a plain web page that does the phone's job: tasks, events and the pinned note,
+recordings, the e-ink screen, and software updates for both devices.
+
+1. Once: repo Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`.
+   `.github/workflows/web.yml` fills that branch with the page and the newest firmware.
+2. On the iPhone, install Bluefy from the App Store and open
+   `https://captaincrunchrocks.github.io/handheldassistant/` in it.
+3. Tap **Connect display** and pick `HA-Meeting`.
+
+The page must stay open with the screen on; iOS stops it in the background. Audio, tasks
+and the hub token are stored only in Bluefy on that phone, so clearing Bluefy's website data deletes them.
+Without a hub there is no speech-to-text. A hub needs an https:// address, and
+`HUB_WEB_ORIGIN` if the page moves to another address.
+
+Test it with `node tests/web/test_web.cjs` (needs Playwright).
 
 ## Hardware
 
