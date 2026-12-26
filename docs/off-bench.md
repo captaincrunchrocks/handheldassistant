@@ -32,8 +32,9 @@ Move both boards to chargers, away from the PC. Open the page in Bluefy, **Conne
 - [ ] Device → Software updates shows a version for **both** Display and Remote
 - [ ] An event today at 10:00–11:00 shows in the first column
 - [ ] An event tomorrow with an Arabic title: letters joined, reading right to left
-- [ ] KEY2 on the display changes between the calendar and the tasks, and so do the two buttons under
-      the preview on the phone
+- [ ] KEY2 on the display goes from calendar to tasks to notes, KEY1 shows the next page of the same
+      thing (the three days after, more tasks, more notes), and the three buttons under
+      the preview on the phone change the section too
 - [ ] An Arabic task starts at the right edge, with its box on the right
 - [ ] Hold the remote's button and speak: a voice note arrives and plays, first word included
 - [ ] Tap the remote: a 2-minute meeting arrives and plays

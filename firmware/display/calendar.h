@@ -1,5 +1,5 @@
-// The screen, 648x480. Page 1: three days from 9 am to 9 pm. Then the task list, on as many
-// pages as it needs. On every page a strip at the bottom for the button hint, recording and links. Draws on anything with Adafruit GFX's
+// The screen, 648x480. Three sections: the calendar (three days from 9 am to 9 pm, then the three
+// after), the tasks and the latest notes, each on as many pages as it needs. On every page a strip at the bottom for the button hint, recording and links. Draws on anything with Adafruit GFX's
 // drawPixel / fillRect / drawRect / drawFast?Line, so tests/screen can draw it on a PC.
 #pragma once
 #include <stdio.h>
@@ -24,12 +24,14 @@ inline void civil(int32_t z, int &m, int &d) {
 
 struct Ev { int32_t s, e; bool all; std::string title; };             // minutes since 1970, local time
 struct Task { bool high; std::string title, due; };
+struct Note { std::string when, text; };
 struct Doc {
   int32_t now = -1;                                // -1: a sender that doesn't know the calendar lines
   int open = 0;
   std::string date, pin;
   std::vector<Ev> ev;
   std::vector<Task> tasks;
+  std::vector<Note> notes;
   std::vector<std::string> list;
 };
 
@@ -41,7 +43,7 @@ inline bool stamp(const char *s, int32_t &min, bool &allDay) {
   return true;
 }
 
-// Lines: N <now>, V <start> <end or -> <title>, T [! ]<task>[<tab><due>], M <open tasks>, P <pin>, D <date>, E <old event>.
+// Lines: N <now>, V <start> <end or -> <title>, T [! ]<task>[<tab><due>], M <open tasks>, S <when><tab><note>, P <pin>, D <date>, E <old event>.
 inline Doc parse(const char *s) {
   Doc o;
   while (*s) {
@@ -61,6 +63,9 @@ inline Doc parse(const char *s) {
         if (hi) v = v.substr(2);
         size_t tab = v.find('\t');
         o.tasks.push_back({hi, v.substr(0, tab), tab == std::string::npos ? "" : v.substr(tab + 1)}); break; }
+      case 'S': { size_t tab = v.find('\t');
+        if (tab != std::string::npos && o.notes.size() < 40) o.notes.push_back({v.substr(0, tab), v.substr(tab + 1)});
+        break; }
       case 'V': {
         size_t a = v.find(' '), b = a == std::string::npos ? a : v.find(' ', a + 1);
         if (b == std::string::npos || o.ev.size() >= 80) break;
@@ -129,14 +134,44 @@ int drawTasks(D &g, const Doc &doc, int32_t today, int from, uint16_t BK, uint16
   }
   if (!open) drawText(g, F_BIG, 12, y, W - 24, 1, "Nothing to do", BK);
   if (i < open) {
-    snprintf(b, sizeof(b), i < n ? "+ %d more: press KEY2" : "+ %d more on the phone", open - i);
+    snprintf(b, sizeof(b), i < n ? "+ %d more: press KEY1" : "+ %d more on the phone", open - i);
     drawText(g, F_SMALL, 12, STRIP_Y - 18, W - 24, 1, b, BK);
   }
   return i < n && i > from ? i : 0;
 }
 
+// Draws notes from number `from` on, newest first. Returns the first one that didn't fit, or 0.
 template <class D>
-void drawCalendar(D &g, const Doc &doc, int32_t today, uint16_t BK, uint16_t WH) {
+int drawNotes(D &g, const Doc &doc, int32_t today, int from, uint16_t BK, uint16_t WH) {
+  int y = drawPin(g, doc, BK, WH) + 5, n = doc.notes.size(), i = from;
+  char b[48];
+  snprintf(b, sizeof(b), "Latest notes  %d", n);
+  drawText(g, F_BIG, 12, y, 300, 1, b, BK);
+  if (doc.now >= 0) drawText(g, F_BODY, 330, y + 5, W - 342, 1, dayName(today).c_str(), BK, 1);
+  y += 28;
+  g.fillRect(12, y, W - 24, 2, BK);
+  y += 9;
+  for (; i < n; i++) {
+    Text t = utf8(doc.notes[i].text.c_str());
+    int h = 19 + wrap(F_BIG, t, W - 24, 11).size() * F_BIG.line;
+    if (i > from && y + h > STRIP_Y - (i + 1 < n ? 19 : 2)) break;       // the longest note fits a page
+    if (i > from) for (int x = 12; x < W - 12; x += 4) g.drawPixel(x, y - 6, BK);
+    drawText(g, F_BODY, 12, y, W - 24, 1, doc.notes[i].when.c_str(), BK, isRtl(t));
+    drawText(g, F_BIG, 12, y + 19, W - 24, 11, t, BK);
+    y += h + 12;
+  }
+  if (!n) drawText(g, F_BIG, 12, y, W - 24, 1, "No notes yet", BK);
+  if (i < n) {
+    snprintf(b, sizeof(b), "+ %d more: press KEY1", n - i);
+    drawText(g, F_SMALL, 12, STRIP_Y - 18, W - 24, 1, b, BK);
+  }
+  return i < n ? i : 0;
+}
+
+// `ahead`: days to skip, 0 for today and the two days after it.
+template <class D>
+void drawCalendar(D &g, const Doc &doc, int32_t today, int ahead, uint16_t BK, uint16_t WH) {
+  today += ahead;
   const int top0 = drawPin(g, doc, BK, WH);
   char b[24];
   if (doc.now < 0) {                               // older sender: a plain list
@@ -192,8 +227,9 @@ void drawCalendar(D &g, const Doc &doc, int32_t today, uint16_t BK, uint16_t WH)
   for (int d = 0; d < 3; d++) {
     int x = GUT + d * COL;
     std::string name = dayName(today + d);
-    if (!d) g.fillRect(x, top0, COL, HEAD - 1, BK);
-    drawText(g, F_BODY, x + (COL - widthOf(F_BODY, name.c_str())) / 2, top0 + 3, COL, 1, name.c_str(), d ? BK : WH);
+    bool now = !d && !ahead;
+    if (now) g.fillRect(x, top0, COL, HEAD - 1, BK);
+    drawText(g, F_BODY, x + (COL - widthOf(F_BODY, name.c_str())) / 2, top0 + 3, COL, 1, name.c_str(), now ? WH : BK);
     if (d) g.drawFastVLine(x, top0, STRIP_Y - 4 - top0, BK);
 
     auto rows = [&](std::vector<const Ev *> &v, int y0, size_t n) {
@@ -236,7 +272,7 @@ void drawCalendar(D &g, const Doc &doc, int32_t today, uint16_t BK, uint16_t WH)
   }
 }
 
-struct Strip { const char *text, *sub, *hint; bool remote, phone, rec; };
+struct Strip { const char *text, *sub, *hint; bool remote, phone, rec; const char *hint2 = nullptr; };
 template <class D>
 void drawStrip(D &g, const Strip &s, uint16_t BK, uint16_t WH) {
   uint16_t bg = s.rec ? BK : WH, ink = s.rec ? WH : BK;
@@ -248,7 +284,28 @@ void drawStrip(D &g, const Strip &s, uint16_t BK, uint16_t WH) {
     return;
   }
   drawText(g, F_BIG, 12, STRIP_Y + 9, 440, 1, s.text, ink);
-  if (s.hint) drawText(g, F_SMALL, 384, STRIP_Y + 14, 150, 1, s.hint, ink);
+  if (s.hint) drawText(g, F_SMALL, 384, STRIP_Y + 6, 150, 1, s.hint, ink);
+  if (s.hint2) drawText(g, F_SMALL, 384, STRIP_Y + 22, 150, 1, s.hint2, ink);
   drawText(g, F_SMALL, 530, STRIP_Y + 6, W - 542, 1, s.remote ? "Remote linked" : "Remote not found", ink, 1);
   drawText(g, F_SMALL, 530, STRIP_Y + 22, W - 542, 1, s.phone ? "Phone linked" : "Phone not linked", ink, 1);
+}
+
+// One page of a section: `at` is where it starts (days ahead, or the first task or note).
+// Returns where the section's next page starts, 0 when this was its last one.
+enum { CALENDAR, TASKS, NOTES, SECTIONS };
+template <class D>
+int drawSection(D &g, const Doc &doc, int32_t today, int sec, int at, uint16_t BK, uint16_t WH) {
+  if (sec == TASKS) return drawTasks(g, doc, today, at, BK, WH);
+  if (sec == NOTES) return drawNotes(g, doc, today, at, BK, WH);
+  drawCalendar(g, doc, today, at, BK, WH);
+  return doc.now >= 0 && !at ? 3 : 0;              // the phone sends a week: six days fill two pages
+}
+struct Hints { char key1[32], key2[32]; };
+inline Hints hints(const Doc &doc, int sec, int at, int next) {
+  static const char *MORE[] = {"next 3 days", "more tasks", "more notes"}, *TOP[] = {"back to today", "first tasks", "first notes"};
+  Hints h{};
+  if (next || at) snprintf(h.key1, sizeof(h.key1), "KEY1: %s", next ? MORE[sec] : TOP[sec]);
+  if (sec == CALENDAR) snprintf(h.key2, sizeof(h.key2), "KEY2: tasks (%d)", std::max(doc.open, (int)doc.tasks.size()));
+  else strcpy(h.key2, sec == TASKS ? "KEY2: notes" : "KEY2: calendar");
+  return h;
 }

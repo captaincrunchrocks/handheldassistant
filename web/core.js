@@ -93,15 +93,23 @@ export function dueLabel(s, now = new Date()) {
 }
 // What the display draws (firmware/display/calendar.h, parse()). A week of events, so it can
 // go on by itself when the phone is away. The first line is the clock.
-export function screenText(tasks, events, pin, now = new Date()) {
-  const one = s => [...String(s).replace(/\s+/g, ' ').trim()].slice(0, 90).join(''), to = new Date(now); to.setDate(to.getDate() + 6);
+export function screenText(tasks, events, pin, now = new Date(), notes = []) {
+  const one = (s, n = 90) => { const c = [...String(s).replace(/\s+/g, ' ').trim()]; return c.length > n && n > 90 ? c.slice(0, n).join('') + '…' : c.slice(0, n).join(''); }, to = new Date(now); to.setDate(to.getDate() + 6);
   const from = dayISO(now), end = dayISO(to), open = sortTasks(tasks), l = ['N ' + minuteISO(now)];
   if (pin) l.push('P ' + one(pin));
   for (const e of events.filter(e => e.start.slice(0, 10) <= end && (e.end || e.start).slice(0, 10) >= from).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 60))
     l.push(`V ${e.start.slice(0, 16)} ${(e.end || '-').slice(0, 16)} ${one(e.title)}`);
   l.push('M ' + open.length);
   for (const t of open.slice(0, 36)) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}${t.due ? '\t' + dueLabel(t.due, now) : ''}`);
+  for (const x of notes) l.push(`S ${one(x.when)}\t${one(x.text, x.meeting ? 600 : 300)}`);
   return l.join('\n');
+}
+// The latest notes: what was said in voice notes (text once the hub has done them) and meeting summaries.
+export function latestNotes(clips, meetings, count = 12) {
+  const all = [...clips.filter(c => c.kind === 'ptt' && c.text?.trim()).map(c => ({ at: +new Date(c.start), text: c.text })),
+    ...meetings.filter(m => m.title || m.summary).map(m => ({ at: +new Date(m.started_at || m.created_at) || 0, meeting: true, text: [m.title, m.summary].filter(Boolean).join('. ') }))];
+  return all.sort((a, b) => b.at - a.at).slice(0, count).map(({ at, ...x }) => { const d = new Date(at);
+    return { ...x, when: (x.meeting ? 'Meeting, ' : '') + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' ' + minuteISO(d).slice(11) }; });
 }
 export function screenChunks(text, size = 176) {
   const b = new TextEncoder().encode(text), out = [];

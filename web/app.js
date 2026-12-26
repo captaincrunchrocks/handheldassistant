@@ -1,4 +1,4 @@
-import { U, Clips, Sender, wav, screenText, screenChunks, sortTasks, sha256, dayISO, minuteISO } from './core.js';
+import { U, Clips, Sender, wav, screenText, latestNotes, screenChunks, sortTasks, sha256, dayISO, minuteISO } from './core.js';
 import { preview } from './preview.js';
 
 const $ = id => document.getElementById(id);
@@ -179,7 +179,7 @@ async function change(k, id, method, body) {           // task / event edits, he
   return true;
 }
 const pinText = () => hubOn() ? remoteData.screen?.pin?.text || '' : local.pin;
-const doc = () => screenText(data().tasks, data().events, pinText());
+const doc = () => screenText(data().tasks, data().events, pinText(), undefined, latestNotes(clips, hubOn() ? remoteData.meetings : []));
 
 // ---------- Bluetooth ----------
 let device = null, ch = {}, state = 'off', wanted = false, fw = {}, remoteSeen = 0, page = 0, shown = null, sender = null;
@@ -259,6 +259,7 @@ async function readFw() {
   try { for (const p of text(await ch.otaInfo.readValue()).split(';')) { const [n, v] = p.split(' '); if (v) fw[n] = v; } } catch (e) { log('Version: ' + why(e)); }
 }
 const paged = () => state === 'on' && !!ch.ctrl && Object.entries(fw).some(([n, v]) => n !== 'remote' && !/^0\.[0-4]\.|^0\.5\.0$/.test(v));
+const noted = () => paged() && !Object.entries(fw).some(([n, v]) => n !== 'remote' && /^0\.5\./.test(v));      // has the notes page
 async function command(s) {
   if (state !== 'on' || !ch.ctrl) return toast('Connect the display first');
   try { await write(ch.ctrl, enc(s)); } catch (e) { toast('The display did not answer: ' + why(e)); }
@@ -461,7 +462,7 @@ async function delClip(c) {
   open = null; if (playing === c.id) playing = null;
   if (hubOn() && c.auto && c.hub !== 'done') { enqueue('clips', c.hid, 'DELETE'); refresh(); }
   await db('chunks', 'readwrite', s => s.delete(range(c.id))); await db('clips', 'readwrite', s => s.delete(c.id));
-  clips = clips.filter(x => x.id !== c.id); renderClips();
+  clips = clips.filter(x => x.id !== c.id); renderClips(); push();
 }
 let toastT = 0;
 function toast(s, act, f) {
@@ -474,7 +475,7 @@ function toast(s, act, f) {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { view = b.dataset.v; render(); renderClips(); document.querySelector('main').scrollTop = 0; });
 document.querySelectorAll('.link').forEach(b => b.onclick = () => { if (state === 'off') connect(); else { view = 'device'; render(); } });
 $('connect').onclick = () => { if (state === 'off') connect(); else { wanted = false; drop(); state = 'off'; render(); } };
-for (const b of $('pages').children) b.onclick = () => { page = +b.dataset.p; render(); if (paged()) command('page ' + page); };
+for (const b of $('pages').children) b.onclick = () => { const p = +b.dataset.p; if (p === 2 && paged() && !noted()) return toast('Update the display first, further down this page'); page = p; render(); if (paged()) command('page ' + page); };
 $('recstop').onclick = () => command('stop');
 $('meet').onclick = () => command(rec.recording?.kind === 'meeting' ? 'stop' : 'start');
 $('add').onsubmit = e => { e.preventDefault(); submit(editing?.k || 'tasks'); };
@@ -505,7 +506,7 @@ $('copylog').onclick = () => copy(lines.join('\n'));
 $('nobt').hidden = !!navigator.bluetooth;
 navigator.storage?.persist?.().catch(() => {});
 render(); check();
-dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); sendClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
+dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); push(); sendClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
 refresh();
 setInterval(() => { if (rec.recording || state === 'on') render(); }, 1000);
 setInterval(() => { if (!document.hidden) refresh(); }, 30000);

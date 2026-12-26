@@ -24,7 +24,7 @@ Changes from v0.3:
 | R7 | Lists viewable without the phone | The display keeps the last Today screen (e-ink holds it unpowered) |
 | R8 | Battery: days for the display, a long meeting for the remote | one 650 mAh pouch cell in the remote; LiPo for the display later |
 | R9 | Room for later development | Both boards are ESP32-S3 with 8 MB PSRAM |
-| R10 | Record a whole meeting (up to 2 h) | **Tap** the remote's button (or KEY0 on the display, or the app) to start/stop |
+| R10 | Record a whole meeting (up to 2 h) | **Tap** the remote's button (or use the app) to start/stop |
 | R11 | Recording is visible | Red LED on the remote, **REC mm:ss** on the display. Tell people first: in many places everyone must agree to being recorded |
 | R12 | A dropped link loses no audio | ~8 min of backlog on the remote *and* on the display, so either link can drop |
 | **R13** | **Shared with Claude** | Claude can read and change tasks, events and meetings, and pin a note to the screen (MCP connector on the hub) |
@@ -81,7 +81,7 @@ word. Then:
 |---|---|---|
 | `…0102` audio | notify | 166-byte packets (§ 5) |
 | `…0103` status | notify | Text: `start mode=…`, `stop mode=… dur=…`, and every 2 s `rec t=… rms=… backlog=… sent=… lost_full=… heap=…` |
-| `…0104` ctrl | write | `start` / `stop` a meeting (from the display's KEY0 or the app) |
+| `…0104` ctrl | write | `start` / `stop` a meeting (from the app) |
 
 ## 4. Display firmware (`T10_relay` now, main firmware later)
 
@@ -113,18 +113,21 @@ P <text>                    pinned note, shown on top (from the app or Claude)
 V <start> <end or -> <title>  event; a date without a time is all day (sent for 7 days)
 M <count>                   open tasks in all
 T <title>                   open task ("! " in front = high priority; optional tab + due label), up to 36
+S <when><tab><text>         latest notes, newest first: voice notes and meeting summaries, up to 12
 ```
 
-The display has two pages (`calendar.h`): three days from 9:00 to 21:00, and the tasks. All-day
+The display has three sections (`calendar.h`): the calendar (three days from 9:00 to 21:00, then the
+three after), the tasks and the latest notes, each on as many pages as it needs. All-day
 and earlier events go above the hours, later ones below. It keeps time itself and moves on at
 midnight. `text.h` joins Arabic letters and puts mixed lines in the right order. The bottom 42 px
 is its own strip (links, "Listening…", "REC mm:ss"). The older lines `D <date>` and
 `E <time> <title>` still work and show as a plain list. `tests/screen` draws all this on a PC.
 
-**KEY0** taps start/stop a meeting on the remote. **KEY1** (marked KEY2) goes
-to the next page: calendar, tasks, more tasks if they don't fit, calendar. The phone can write
-`page 0` (calendar), `page 1` (tasks) or `page` (ask) to ctrl; the display answers `page 0|1` on
-status. KEY2 is spare.
+**KEY0** (marked KEY1) shows the next page of the same section, and after its last page the first
+again. It also confirms a display update. **KEY1** (marked KEY2) goes to the next section: calendar,
+tasks, notes. The phone can write `page 0` (calendar), `page 1` (tasks), `page 2` (notes) or `page`
+(ask) to ctrl; the display answers `page 0|1|2` on status. KEY2 (marked KEY3) is spare. A meeting is
+started and stopped with the remote or the app.
 
 ## 5. Audio
 

@@ -5,14 +5,14 @@
 // buffered in PSRAM, so a phone that drops out loses nothing for up to ~8 min.
 // The phone side uses the same service as T9, so tools/meeting_recv.py works as-is.
 //
-// Screen: three days from 9 am to 9 pm and the task list (calendar.h), in Latin or Arabic
+// Screen: the calendar, the tasks and the latest notes (calendar.h), in Latin or Arabic
 // (text.h). The phone writes the text to SCREEN_UUID in chunks. First byte of each write:
 // 1 = first chunk, 0 = more, 2 = last chunk (3 = first and last). The lines are listed at
 // parse() in calendar.h. The phone sends a week, so the display moves on by itself at midnight.
 //
 // The bottom strip shows the links and "Listening..." or "REC mm:ss". KEY0 on the EE04
-// (marked KEY1) starts / stops a meeting through the remote. KEY1 (marked KEY2), or "page 0" /
-// "page 1" from the phone, changes between the calendar and the tasks.
+// (marked KEY1) shows the next page of the same section. KEY1 (marked KEY2), or "page 0" (calendar),
+// "page 1" (tasks) or "page 2" (notes) from the phone, changes the section.
 //
 // Needs: core 3.x, board XIAO_ESP32S3_PLUS, PSRAM = OPI, Partition Scheme
 // "16M Flash (3MB APP/9.9MB FATFS)", GxEPD2 library.
@@ -45,8 +45,8 @@
 #define EPD_SCK  7
 #define EPD_MOSI 9
 #define EPD_PWR  43
-#define KEY0     2       // marked KEY1: start / stop a meeting, install an update
-#define KEY1     3       // marked KEY2: next page
+#define KEY0     2       // marked KEY1: next page of the section, install an update
+#define KEY1     3       // marked KEY2: next section
 
 #if PANEL == 6
 GxEPD2_BW<GxEPD2_583_GDEQ0583T31, GxEPD2_583_GDEQ0583T31::HEIGHT> display(GxEPD2_583_GDEQ0583T31(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
@@ -87,8 +87,15 @@ BLERemoteCharacteristic *rCtrl = nullptr;
 BLEAdvertisedDevice *found = nullptr;
 BLECharacteristic *audioCh, *statusCh;
 volatile int pageCmd = 0;
-volatile bool keyPage = false;         // set by an interrupt: loop() can be busy for seconds
-void IRAM_ATTR onPageKey() { static uint32_t last = 0; if (millis() - last > 300) keyPage = true; last = millis(); }
+// Keys are read by interrupts, because loop() can be busy for seconds. A press counts only after
+// 50 ms without a change, so the contacts bouncing on release is not a second press.
+struct Key { int pin; volatile bool hit; volatile uint32_t last; } keyMore{KEY0, false, 0}, keySection{KEY1, false, 0};
+void IRAM_ATTR onKey(void *a) {
+  Key *k = (Key *)a;
+  uint32_t n = millis();
+  if (digitalRead(k->pin) == LOW && n - k->last > 50) k->hit = true;
+  k->last = n;
+}
 volatile int pendingPhoneCmd = 0;      // 1 start, 2 stop
 
 // what the screen should show
@@ -198,9 +205,8 @@ class CtrlCB : public BLECharacteristicCallbacks {
     String v = c->getValue();
     if (v == "start") pendingPhoneCmd = 1;
     else if (v == "stop") pendingPhoneCmd = 2;
-    else if (v == "page") pageCmd = 3;             // asks which page is showing
-    else if (v == "page 0") pageCmd = 1;
-    else if (v == "page 1") pageCmd = 2;
+    else if (v == "page") pageCmd = 9;             // asks which section is showing
+    else if (v.length() == 6 && v.startsWith("page ") && v[5] >= '0' && v[5] < '0' + SECTIONS) pageCmd = v[5] - '0' + 1;
   }
 };
 
@@ -269,45 +275,41 @@ bool panelOn = false;
 int32_t nowMin() { return doc.now < 0 ? -1 : doc.now + (int32_t)((esp_timer_get_time() - clockAt) / 60000000); }
 int32_t today() { return doc.now < 0 ? 0 : nowMin() / 1440; }
 
-// Page: -1 = calendar, else the number of the first task shown. nextTask: where the page after starts.
-int pageAt = -1, nextTask = 0;
+// What is showing: a section, where its page starts, and where the page after it starts (drawSection()).
+int section = CALENDAR, pageAt = 0, nextAt = 0;
 
 void paint(int x, int y, int w, int h, const Strip &s, bool full = false) {     // redraws one part
   if (full) display.setFullWindow(); else display.setPartialWindow(x, y, w, h);
   display.firstPage();
   do {
-    if (y < STRIP_Y) {
-      if (pageAt < 0) drawCalendar(display, doc, today(), GxEPD_BLACK, GxEPD_WHITE);
-      else drawTasks(display, doc, today(), pageAt, GxEPD_BLACK, GxEPD_WHITE);
-    }
+    if (y < STRIP_Y) drawSection(display, doc, today(), section, pageAt, GxEPD_BLACK, GxEPD_WHITE);
     drawStrip(display, s, GxEPD_BLACK, GxEPD_WHITE);
   } while (display.nextPage());
   panelOn = true;
 }
 Strip strip() {
-  static char t[24], hint[32];
+  static char t[24];
+  static Hints h;
   if (ui == UI_MEETING) {
     uint32_t s = (millis() - uiSince) / 1000;
     snprintf(t, sizeof(t), "REC  %02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
     return {t, nullptr, nullptr, remoteUp, phoneUp, true};
   }
-  int n = std::max(doc.open, (int)doc.tasks.size());
-  if (pageAt < 0) snprintf(hint, sizeof(hint), "KEY2: tasks (%d)", n);
-  else strcpy(hint, nextTask ? "KEY2: more tasks" : "KEY2: calendar");
-  return {ui == UI_PTT ? "Listening..." : "Hold the remote button to talk", nullptr, hint, remoteUp, phoneUp, ui == UI_PTT};
+  h = hints(doc, section, pageAt, nextAt);
+  return {ui == UI_PTT ? "Listening..." : "Hold the remote button to talk", nullptr, h.key1, remoteUp, phoneUp, ui == UI_PTT, h.key2};
 }
 void drawStatus() { paint(0, STRIP_Y, W, H - STRIP_Y, strip()); }
 void drawTimer() { paint(0, STRIP_Y, 240, H - STRIP_Y, strip()); }     // just "REC mm:ss"
 void drawUpdate(const char *a, const char *b) { paint(0, STRIP_Y, W, H - STRIP_Y, {a, b, nullptr, remoteUp, phoneUp, false}); }
 void drawPage();
 void drawToday() {
-  if (pageAt > 0) pageAt = 0;                        // the list changed: start at its top again
+  pageAt = 0;                                        // the list changed: start at its top again
   drawPage();
 }
 // Partial redraws leave faint marks, so every 8th one, and each new day, is a full refresh.
 void drawPage() {
-  struct Dry { void drawPixel(int, int, int) {} void fillRect(int, int, int, int, int) {} void drawRect(int, int, int, int, int) {} } dry;
-  nextTask = pageAt < 0 ? 0 : drawTasks(dry, doc, 0, pageAt, 0, 1);      // the strip's hint depends on it
+  struct Dry { void drawPixel(int, int, int) {} void fillRect(int, int, int, int, int) {} void drawRect(int, int, int, int, int) {} void drawFastVLine(int, int, int, int) {} } dry;
+  nextAt = drawSection(dry, doc, today(), section, pageAt, 0, 1);        // the strip's hint depends on it
   static int n = 0;
   bool full = ui == UI_IDLE && (dayShown != today() || ++n >= 8);
   dayShown = today();
@@ -415,7 +417,7 @@ bool otaLoop() {
       if (e) { otaFail(e); while (digitalRead(KEY0) == LOW) delay(10); }
       else { otaSay("done"); delay(800); ESP.restart(); }
     } else if (millis() - otaReadyAt > OTA_PRESS_MS) otaFail("button not pressed");
-    if (ota.state == OtaImage::IDLE) uiDirty = true;
+    if (ota.state == OtaImage::IDLE) { uiDirty = true; keyMore.hit = false; }     // that press was for the update
   }
   return ota.state != OtaImage::IDLE;
 }
@@ -427,7 +429,7 @@ void setup() {
   hangGuard();
   pinMode(KEY0, INPUT_PULLUP);
   pinMode(KEY1, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(KEY1), onPageKey, FALLING);
+  for (Key *k : {&keyMore, &keySection}) attachInterruptArg(digitalPinToInterrupt(k->pin), onKey, k, CHANGE);
 
   ring = (uint8_t *)ps_malloc(SLOTS * PKT);
   if (!ring) { Serial.println("FAIL: no PSRAM (enable OPI PSRAM)"); while (1) delay(1000); }
@@ -479,15 +481,9 @@ void loop() {
   }
   if (!remoteUp && found) connectRemote();
 
-  // 2. commands: phone "start"/"stop" and EE04 KEY0 both go to the remote
+  // 2. the phone's "start" / "stop" go to the remote
   if (pendingPhoneCmd == 1) { pendingPhoneCmd = 0; remoteCmd("start"); }
   if (pendingPhoneCmd == 2) { pendingPhoneCmd = 0; remoteCmd("stop"); }
-  static bool lastKey = HIGH; static uint32_t keyT = 0;
-  bool k = digitalRead(KEY0);
-  if (k != lastKey && millis() - keyT > 50) {
-    keyT = millis(); lastKey = k;
-    if (k == LOW) remoteCmd(ui == UI_MEETING ? "stop" : "start");
-  }
 
   // 3. status lines from the remote -> phone, and the screen state
   Line l;
@@ -525,7 +521,7 @@ void loop() {
     drawTimer();
   }
 
-  // 5b. calendar and tasks from the phone; a new day redraws by itself
+  // 5b. calendar, tasks and notes from the phone; a new day redraws by itself
   if (screenDirty) {
     static String shown;
     xSemaphoreTake(screenLock, portMAX_DELAY);
@@ -536,18 +532,20 @@ void loop() {
     doc = parse(in.c_str());
     clockAt = esp_timer_get_time();
     if (rest != shown || dayShown != today()) { shown = rest; drawToday(); }
-    Serial.printf("Screen updated (%u bytes, %u events, %u tasks)\n", in.length(), (unsigned)doc.ev.size(), (unsigned)doc.tasks.size());
+    Serial.printf("Screen updated (%u bytes, %u events, %u tasks, %u notes)\n", in.length(), (unsigned)doc.ev.size(), (unsigned)doc.tasks.size(), (unsigned)doc.notes.size());
   } else if (doc.now >= 0 && ui == UI_IDLE && dayShown != today()) drawToday();
 
-  // 5c. change page: the key goes through calendar, tasks, more tasks; the phone picks one
+  // 5c. KEY1: next page of the section, then its first again. KEY2 or the phone: another section.
   int pc = pageCmd; pageCmd = 0;
-  if (keyPage || pc) {
-    int before = pageAt;
-    if (keyPage) pageAt = pageAt < 0 ? 0 : nextTask ? nextTask : -1;
-    else if (pc < 3) pageAt = pc == 1 ? -1 : 0;
-    keyPage = false;
-    if (pageAt != before) { uiDirty = false; drawPage(); }
-    toPhone(pageAt < 0 ? "page 0" : "page 1");
+  if (keyMore.hit || keySection.hit || pc) {
+    int sec = section, at = pageAt;
+    if (keySection.hit) { sec = (sec + 1) % SECTIONS; at = 0; }
+    else if (keyMore.hit) at = nextAt;
+    else if (pc <= SECTIONS) { sec = pc - 1; at = 0; }
+    keyMore.hit = keySection.hit = false;
+    if (sec != section || at != pageAt) { section = sec; pageAt = at; uiDirty = false; drawPage(); }
+    char p[8]; snprintf(p, sizeof(p), "page %d", section);
+    toPhone(p);
   }
 
   // 5d. a panel left powered between refreshes wears out sooner

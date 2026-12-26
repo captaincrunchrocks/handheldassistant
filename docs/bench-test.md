@@ -602,8 +602,8 @@ Tap the button. The screen shows **REC 00:00**, updated about every 10 s. Talk f
 2 minutes from 1–2 m away, then tap again. ✅ The WAV plays cleanly, and
 `lost` is 0.
 
-Also try **KEY0 on the EE04**: it starts and stops a meeting on the remote
-too.
+Also try **Start meeting** on the phone page: it starts and stops a meeting on
+the remote too.
 
 ### 13c. Dropouts (both links)
 

@@ -23,9 +23,9 @@ export function preview(cv, text, strip, page = 0) {
     ls.forEach((t, i) => g.fillText(t, r || right ? x + w : x, y + L * (i + .5))); return ls.length * L;
   };
   box(0, 0, W, H, WH);
-  const d = { ev: [], tasks: [], pin: '', open: 0, now: 0 };
+  const d = { ev: [], tasks: [], notes: [], pin: '', open: 0, now: 0 };
   for (const l of text.split('\n')) { const v = l.slice(2);
-    if (l[0] === 'N') d.now = mins(v); else if (l[0] === 'P') d.pin = v; else if (l[0] === 'M') d.open = +v; else if (l[0] === 'T') d.tasks.push(v.split('\t'));
+    if (l[0] === 'N') d.now = mins(v); else if (l[0] === 'P') d.pin = v; else if (l[0] === 'M') d.open = +v; else if (l[0] === 'T') d.tasks.push(v.split('\t')); else if (l[0] === 'S') d.notes.push(v.split('\t'));
     else if (l[0] === 'V') { const [a, b] = v.split(' '), all = a.length < 11, s = mins(a); d.ev.push({ s, all, e: b === '-' ? s + (all ? 1440 : 60) : mins(b) + (all ? 1440 : 0), t: v.slice(a.length + b.length + 2) }); } }
   let y0 = 0;
   if (d.pin) { box(0, 0, W, 28, BK); put('l', 10, 1, W - 20, 1, d.pin, WH); y0 = 30; }
@@ -40,10 +40,25 @@ export function preview(cv, text, strip, page = 0) {
       put('l', r ? 12 + dw : 40, y, w, 2, t); if (due) put('b', r ? 12 : W - 12 - dw, y + 4, dw, 1, due, BK, !r); y += h + 7; i++;
     }
     if (!d.open) put('l', 12, y, W - 24, 1, 'Nothing to do');
-    if (i < d.open) put('s', 12, SY - 18, W - 24, 1, `+ ${d.open - i} more: press KEY2`);
+    if (i < d.open) put('s', 12, SY - 18, W - 24, 1, `+ ${d.open - i} more: press KEY1`);
+    more = i < d.tasks.length;
   }
+  function notes() {
+    let y = y0 + 5, i = 0; const n = d.notes.length;
+    put('l', 12, y, 300, 1, 'Latest notes  ' + n); put('b', 330, y + 5, W - 342, 1, nameOf(0), BK, 1); box(12, y + 28, W - 24, 2, BK); y += 37;
+    for (const [when, t] of d.notes) {
+      const h = 19 + lines('l', t, W - 24, 11).length * 25;
+      if (i && y + h > SY - (i + 1 < n ? 19 : 2)) break;
+      if (i) for (let x = 12; x < W - 12; x += 4) box(x, y - 6, 1, 1, BK);
+      put('b', 12, y, W - 24, 1, when, BK, rtlOf(t)); put('l', 12, y + 19, W - 24, 11, t); y += h + 12; i++;
+    }
+    if (!n) put('l', 12, y, W - 24, 1, 'No notes yet');
+    if (i < n) put('s', 12, SY - 18, W - 24, 1, `+ ${n - i} more: press KEY1`);
+    more = i < n;
+  }
+  let more = false;
   const day = Math.floor(d.now / 1440), nameOf = i => new Date((day + i) * 864e5).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
-  if (page) tasks(); else calendar();
+  if (page === 2) notes(); else if (page) tasks(); else calendar();
   function calendar() {
   const up = [[], [], []], low = [[], [], []], on = [[], [], []];
   d.ev.sort((a, b) => a.s - b.s);
@@ -73,6 +88,7 @@ export function preview(cv, text, strip, page = 0) {
   }
   const bg = strip.rec ? BK : WH, ink = strip.rec ? WH : BK;
   box(0, SY, W, H - SY, bg); box(0, SY, W, 2, BK); put('l', 12, SY + 9, 440, 1, strip.text, ink);
-  if (!strip.rec) put('s', 384, SY + 14, 150, 1, page ? 'KEY2: calendar' : `KEY2: tasks (${d.open})`);
+  if (!strip.rec) { if (!page || more) put('s', 384, SY + 6, 150, 1, 'KEY1: ' + ['next 3 days', 'more tasks', 'more notes'][page]);
+    put('s', 384, SY + 22, 150, 1, 'KEY2: ' + [`tasks (${d.open})`, 'notes', 'calendar'][page]); }
   put('s', 530, SY + 6, W - 542, 1, strip.remote ? 'Remote linked' : 'Remote not found', ink, 1); put('s', 530, SY + 22, W - 542, 1, strip.phone ? 'Phone linked' : 'Phone not linked', ink, 1);
 }
