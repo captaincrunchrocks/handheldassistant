@@ -38,17 +38,25 @@ jobs:
   app:
     uses: ./.github/workflows/ios.yml
   release:
-    needs: [firmware, app]
+    needs: firmware     # not the app: GitHub's Macs can take long to start
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: firmware, path: got/firmware }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(cat VERSION); git log -1 --format=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.txt
+          gh release create "v$V" got/firmware/* --target "$GITHUB_SHA" --title "v$V" --notes-file notes.txt --latest
+  app-files:
+    needs: [release, app]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: got }
       - env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          V=$(cat VERSION); git log -1 --format=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.txt
-          gh release create "v$V" got/firmware/* got/HandheldAssistant-ipa/HandheldAssistant.ipa \
-            got/simulator-screenshot/screen.png --target "$GITHUB_SHA" --title "v$V" --notes-file notes.txt --latest
+        run: gh release upload "v$(cat VERSION)" got/HandheldAssistant-ipa/HandheldAssistant.ipa got/simulator-screenshot/screen.png
   web:
     needs: release
     uses: ./.github/workflows/web.yml
