@@ -25,12 +25,14 @@ from zoneinfo import ZoneInfo
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 import extract as ex
 import stt
+from clips import Clips
 from store import Store
 
 TZ = os.environ.get("HUB_TZ", "UTC")
@@ -211,7 +213,7 @@ def deny() -> JSONResponse:
 @mcp.custom_route("/health", methods=["GET"])
 async def health(request: Request):
     # connector: a public HTTPS host is configured, so claude.ai can reach /mcp
-    return JSONResponse({"ok": True, "rev": store.rev(), "stt": stt.available(),
+    return JSONResponse({"ok": True, "rev": store.rev(), "stt": stt.available(), "claude": ex.ready(),
                          "connector": bool(PUBLIC_HOST)})
 
 
@@ -247,6 +249,8 @@ async def change(request: Request):
     if not authed(request):
         return deny()
     table, id_ = request.path_params["table"], request.path_params["id"]
+    if table == "clips":                 # this route is matched first for DELETE
+        return await clip(request)
     if table not in ("tasks", "events", "pins"):
         return JSONResponse({"error": "unknown table"}, status_code=404)
     if request.method == "DELETE":
@@ -269,20 +273,50 @@ async def action_item(request: Request):
     return JSONResponse(m) if m else JSONResponse({"error": "not found"}, status_code=404)
 
 
+@mcp.custom_route("/api/clips/{id}", methods=["GET", "POST", "DELETE"])
+async def clip(request: Request):
+    """A recording from the phone (clips.py). GET: its state, or which parts are here.
+    POST {"parts": n, "kind", "started_at", "ended_at"}: all parts are sent, turn it into tasks."""
+    if not authed(request):
+        return deny()
+    id_ = request.path_params["id"]
+    try:
+        if request.method == "DELETE":
+            clips.delete(id_)
+            return JSONResponse({"deleted": True})
+        return JSONResponse(clips.finish(id_, await request.json()) if request.method == "POST" else clips.get(id_))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@mcp.custom_route("/api/clips/{id}/{n}", methods=["PUT"])
+async def clip_part(request: Request):
+    """Part n (from 0) of a recording: whole 166-byte audio packets, 2 MB at most."""
+    if not authed(request):
+        return deny()
+    if int(request.headers.get("content-length") or 0) > Clips.MAX_PART:
+        return JSONResponse({"error": "too large"}, status_code=413)
+    try:
+        clips.put(request.path_params["id"], int(request.path_params["n"]), await request.body())
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return JSONResponse({"ok": True})
+
+
 @mcp.custom_route("/api/transcript", methods=["POST"])
 async def transcript(request: Request):
     """Body: {"text": "...", "kind": "ptt"|"meeting", "started_at": "", "ended_at": ""}."""
     if not authed(request):
         return deny()
     body = await request.json()
-    return JSONResponse(_ingest(body.get("text", ""), body.get("kind", "ptt"),
-                                body.get("started_at", ""), body.get("ended_at", "")))
+    return JSONResponse(await run_in_threadpool(_ingest, body.get("text", ""), body.get("kind", "ptt"),
+                                                body.get("started_at", ""), body.get("ended_at", "")))
 
 
 @mcp.custom_route("/api/audio", methods=["POST"])
 async def audio(request: Request):
-    """Raw WAV body (16 kHz mono). Query: ?kind=ptt|meeting&started_at=&ended_at= (ISO 8601).
-    Needs faster-whisper on the hub."""
+    """Raw WAV body (16 kHz mono), answered when it is done: for short clips from the iPhone app.
+    Query: ?kind=ptt|meeting&started_at=&ended_at= (ISO 8601). The phone page uses /api/clips."""
     if not authed(request):
         return deny()
     if not stt.available():
@@ -291,21 +325,36 @@ async def audio(request: Request):
     with tempfile.NamedTemporaryFile(suffix=".wav") as f:
         f.write(await request.body())
         f.flush()
-        text = stt.transcribe(f.name)
+        text = await run_in_threadpool(stt.transcribe, f.name)
     q = request.query_params
-    return JSONResponse(_ingest(text, q.get("kind", "ptt"), q.get("started_at", ""), q.get("ended_at", "")))
+    return JSONResponse(await run_in_threadpool(_ingest, text, q.get("kind", "ptt"), q.get("started_at", ""),
+                                                q.get("ended_at", "")))
 
 
 def _ingest(text: str, kind: str, started_at: str = "", ended_at: str = "") -> dict:
     if not text.strip():
         return {"transcript": text, "reply": "Didn't catch anything", "tasks_added": [], "tasks_done": [],
                 "events_added": [], "meeting": None}
-    today = local_now().date()
-    result = ex.extract(text, kind, TZ, store.tasks("open"),
-                        store.events(today.isoformat(), (today + timedelta(days=14)).isoformat()))
+    if not ex.ready():
+        raise RuntimeError("The Claude key is missing on the hub")
+    # "Tomorrow" counts from when it was said, not from when the phone found a signal.
+    try:
+        said = datetime.fromisoformat(started_at).astimezone(ZoneInfo(TZ))
+    except ValueError:
+        said = datetime.now(ZoneInfo(TZ))
+    try:
+        result = ex.extract(text, kind, TZ, store.tasks("open"),
+                            store.events(said.date().isoformat(), (said.date() + timedelta(days=14)).isoformat()), now=said)
+    except ex.anthropic.APIStatusError as e:
+        raise RuntimeError(f"Claude answered {e.status_code}" + {
+            400: ": check credit and data retention in the Claude Console", 401: ": the key was refused",
+            403: ": the key was refused", 429: ": too many requests"}.get(e.status_code, "")) from e
     return {"transcript": text,
             **ex.apply(store, result, kind, text, source="voice" if kind == "ptt" else "meeting",
                        started_at=started_at, ended_at=ended_at)}
+
+
+clips = Clips(store, os.path.join(os.path.dirname(os.path.abspath(os.environ.get("HUB_DB", "hub.db"))), "clips"), _ingest)
 
 
 class McpKey:
@@ -335,7 +384,7 @@ def build_app():
     )
     app.add_middleware(McpKey)
     app.add_middleware(CORSMiddleware, allow_origins=[WEB_ORIGIN],
-                       allow_methods=["GET", "POST", "PATCH", "DELETE"],
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                        allow_headers=["authorization", "content-type"])
     return app
 
@@ -344,4 +393,5 @@ if __name__ == "__main__":
     import uvicorn
     if not TOKEN:
         raise SystemExit("Set HUB_TOKEN (the iPhone app sends it as a bearer token)")
+    clips.start()
     uvicorn.run(build_app(), host=os.environ.get("HUB_BIND", "127.0.0.1"), port=int(os.environ.get("HUB_PORT", "8787")))

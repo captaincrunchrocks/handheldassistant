@@ -12,7 +12,9 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem('ha.' + k)
 const save = (k, v) => { try { localStorage.setItem('ha.' + k, JSON.stringify(v)); } catch (e) { log('Could not save: ' + e.message); } };
 let local = load('local', { tasks: [], events: [], pin: '' });
 let hub = load('hub', { url: '', token: '' });
-let remoteData = { rev: 0, tasks: [], events: [], meetings: [], screen: null }, hubState = '';
+const none = () => ({ rev: 0, at: 0, tasks: [], events: [], meetings: [], screen: null });
+// With a hub, the phone keeps a copy of its lists and a queue of changes it hasn't been told about yet.
+let remoteData = load('copy', null) || none(), queue = load('queue', []), hubState = '', hubOk = false;
 const hubOn = () => !!(hub.url && hub.token);
 const data = () => hubOn() ? remoteData : local;
 const lines = [];
@@ -42,7 +44,7 @@ function flush(c) {
     .catch(e => { log('Could not save audio: ' + e); toast('The phone could not save the recording. Is storage full?'); });
 }
 const rec = new Clips({
-  open(c) { pending = []; chunkN = 0; render(); },
+  open(c) { c.hid = uid(); c.auto = hubOn(); pending = []; chunkN = 0; render(); },
   packet(c, b) { pending.push(b); if (pending.length >= 250) flush(c); },
   async close(c) {
     flush(c); render();
@@ -51,58 +53,124 @@ const rec = new Clips({
     log(`${c.kind}: ${(c.packets * 0.02).toFixed(1)} s saved`);
     clips = await db('clips', 'readonly', s => s.getAll());
     render(); renderClips();
-    if (hubOn()) upload(c.id);
+    await sending; sendClips();
   }
 });
 const clipWav = async id => wav((await db('chunks', 'readonly', s => s.getAll(range(id)))).map(r => r.b));
 
-async function upload(id) {
-  const c = clips.find(x => x.id === id);
-  if (!c || c.busy) return;
-  c.busy = true; renderClips();
-  try {
-    const w = await clipWav(id), q = new URLSearchParams({ kind: c.kind, started_at: new Date(c.start).toISOString(), ended_at: new Date(c.end || c.start).toISOString() });
-    const r = await api('api/audio?' + q, { method: 'POST', body: w.blob, headers: { 'Content-Type': 'audio/wav' } });
-    c.text = r.transcript || ''; c.reply = r.reply || ''; c.error = '';
-  } catch (e) { c.error = 'Not sent to the hub: ' + e.message; log(c.error); }
-  delete c.busy;
+// Recordings go to the hub by themselves, oldest first, in parts of about a minute. After a lost
+// signal only the missing parts are sent. The hub then works on its own; we ask how far it is.
+let sending = null, askT = 0, asks = 0;
+const sendClips = () => sending ||= doSendClips().catch(e => log('Recordings: ' + why(e))).finally(() => sending = null);
+const PART = 12;                                                         // stored pieces per part, 5 s each
+async function doSendClips() {
+  if (!hubOn()) return;
+  let waiting = false, done = false;
+  for (const c of clips.filter(c => c.auto && c.hub !== 'done').sort((a, b) => a.start - b.start)) {
+    const was = JSON.stringify([c.hub, c.text, c.reply, c.error]), keep = async o => { Object.assign(c, o); if (clips.includes(c)) await db('clips', 'readwrite', s => s.put({ ...c, prog: undefined })); };
+    try {
+      let s = await api('api/clips/' + c.hid);
+      if (s.state === 'new' || c.again) {
+        if (s.state === 'new') {
+          const rows = await db('chunks', 'readonly', s => s.getAll(range(c.id))), n = Math.ceil(rows.length / PART), have = new Set(s.parts);
+          for (let i = 0; i < n; i++) if (!have.has(i)) {
+            c.prog = `Sending ${Math.round(i / n * 100)}%`; renderClips();
+            await api(`api/clips/${c.hid}/${i}`, { method: 'PUT', body: new Blob(rows.slice(i * PART, i * PART + PART).map(r => r.b)), ms: 90000 });
+          }
+          c.parts = n;
+        }
+        s = await send('api/clips/' + c.hid, 'POST', { parts: c.parts, kind: c.kind, started_at: new Date(c.start).toISOString(), ended_at: new Date(c.end || c.start + c.packets * 20).toISOString() });
+        delete c.again;
+      }
+      c.prog = '';
+      if (s.state === 'done') done = true; else waiting = true;
+      Object.assign(c, { hub: s.state, text: s.transcript || '', reply: s.reply || '', error: s.error || '', retry: s.retry });
+      if (was !== JSON.stringify([c.hub, c.text, c.reply, c.error])) await keep({});
+    } catch (e) {
+      c.prog = ''; log('Recording: ' + e.message);
+      if (e.status >= 400 && e.status < 500 && e.status !== 401) { await keep({ auto: false, error: 'Not sent: ' + ([404, 405].includes(e.status) ? 'the hub needs its update' : e.message) }); continue; }
+      renderClips(); break;                                              // no signal: the next refresh tries again
+    }
+  }
+  renderClips();
+  if (done) refresh();
+  clearTimeout(askT);
+  asks = waiting ? asks + 1 : 0;
+  if (waiting && !document.hidden) askT = setTimeout(sendClips, asks < 20 ? 3000 : 15000);
+}
+async function resend(c) {
+  Object.assign(c, { hid: c.hid || uid(), auto: true, again: true, error: '' }); asks = 0;
   await db('clips', 'readwrite', s => s.put(c));
-  await refresh(); renderClips();
+  await sending; sendClips(); renderClips();
 }
 
 // ---------- hub ----------
 async function api(path, o = {}) {
-  const r = await fetch(hub.url.replace(/\/*$/, '/') + path, { ...o, headers: { Authorization: 'Bearer ' + hub.token, ...o.headers } });
-  if (r.status === 401) throw Error('the token is wrong');
-  if (!r.ok) throw Error(r.status === 501 ? 'the hub has no speech-to-text' : 'the hub answered ' + r.status);
+  let r;
+  try { r = await fetch(hub.url.replace(/\/*$/, '/') + path, { ...o, signal: AbortSignal.timeout?.(o.ms || 20000), headers: { Authorization: 'Bearer ' + hub.token, ...o.headers } }); }
+  catch { throw Error('no answer. Check the signal'); }
+  if (!r.ok) throw Object.assign(Error(r.status === 401 ? 'the token is wrong' : 'the hub answered ' + r.status), { status: r.status });
   return r.json();
 }
 const send = (path, method, body) => api(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 let refreshing = null;
-const refresh = () => refreshing ||= doRefresh().finally(() => refreshing = null);
+// A change made while a refresh was running goes out right after it.
+const refresh = () => refreshing ||= doRefresh().finally(() => { refreshing = null; if (hubOk && queue.length) refresh(); });
+const saveHub = () => { save('copy', remoteData); save('queue', queue); };
+// What a queued change does to this phone's copy.
+function apply({ k, id, method, body }) {
+  if (k === 'clips') return;
+  if (k === 'pins') { remoteData.screen = { ...remoteData.screen, pin: method === 'POST' ? { id, text: body.text } : null }; return; }
+  const l = remoteData[k], i = l.findIndex(x => x.id === id);
+  if (method === 'DELETE') { if (i >= 0) l.splice(i, 1); }
+  else if (i >= 0) l[i] = { ...l[i], ...body };
+  else if (method === 'POST') l.push({ done: false, priority: 1, ...body, id });
+}
+function enqueue(k, id, method, body) { const op = { k, id, method, body }; queue.push(op); apply(op); saveHub(); }
+// In order, each until the hub has answered. Repeating one is harmless: new items carry their own id.
+async function sendQueue() {
+  while (queue.length) {
+    const { k, id, method, body } = queue[0];
+    try { await send(`api/${k}${method === 'POST' ? '' : '/' + id}`, method, method === 'POST' ? { ...body, id } : body); }
+    catch (e) {
+      if (!(e.status >= 400 && e.status < 500) || [401, 403, 408, 429].includes(e.status)) throw e;
+      if (method !== 'DELETE') { log(`Not accepted by the hub (${e.status}): ${method} ${k}`); toast('One change was refused: the item may be gone'); }
+      remoteData.rev = 0;                                               // fetch everything again
+    }
+    queue.shift(); saveHub();
+  }
+}
 async function doRefresh() {
   if (hubOn()) try {
     for (const k of ['tasks', 'events']) while (local[k].length) {      // made before the hub was set up
-      const { id, done, ...row } = local[k][0];
-      if (!done) await send('api/' + k, 'POST', row);
-      local[k].shift(); save('local', local);
+      const { id, done, ...row } = local[k].shift();
+      if (!done) enqueue(k, id, 'POST', row);
+      save('local', local);
     }
-    const s = await api('api/sync?since=' + remoteData.rev);
+    await sendQueue();
+    const url = hub.url;
+    let s = await api('api/sync?since=' + remoteData.rev);
+    if (s.rev < remoteData.rev) { remoteData.rev = 0; s = await api('api/sync?since=0'); }      // another or restored database
+    if (!remoteData.rev) remoteData = { ...none(), screen: remoteData.screen };
     for (const k of ['tasks', 'events', 'meetings']) {
       const m = new Map(remoteData[k].map(x => [x.id, x]));
       for (const x of s[k]) x.deleted ? m.delete(x.id) : m.set(x.id, x);
       remoteData[k] = [...m.values()];
     }
     remoteData.rev = s.rev;
-    remoteData.screen = await api('api/screen');
-    hubState = 'Connected';
-  } catch (e) { hubState = 'Not reached: ' + e.message; log('Hub: ' + e.message); }
+    const screen = await api('api/screen');
+    if (hub.url !== url) return;                                         // the hub was changed meanwhile
+    remoteData.screen = screen; remoteData.at = Date.now();
+    queue.forEach(apply); saveHub();                                     // changes made during this refresh
+    hubState = 'Connected'; hubOk = true;
+    sendClips();
+  } catch (e) { hubState = 'Not reached: ' + e.message; hubOk = false; log('Hub: ' + e.message); }
   render(); push();
 }
 async function change(k, id, method, body) {           // task / event edits, here or on the hub
   if (hubOn()) {
-    try { await send(`api/${k}${id ? '/' + id : ''}`, method, body); } catch (e) { toast('Not saved: ' + e.message); return false; }
-    await refresh(); return true;
+    enqueue(k, id || uid(), method, body); render(); push(); refresh();
+    return true;
   }
   const i = local[k].findIndex(x => x.id === id);
   if (method === 'POST') local[k].push({ id: uid(), done: false, priority: 1, ...body });
@@ -289,6 +357,9 @@ function render() {
   $('meet').textContent = r?.kind === 'meeting' ? 'Stop meeting' : 'Start meeting'; $('meet').className = 'wide ' + (r?.kind === 'meeting' ? 'stop' : 'main'); $('meet').disabled = !on;
   renderLists(); renderEink(); renderFw();
   $('hubstate').textContent = hubOn() ? hubState || 'Connecting…' : 'Off';
+  const n = queue.length, off = hubOn() && !hubOk && hubState;
+  $('offline').hidden = !off;
+  if (off) $('offline').textContent = `The hub can't be reached. ${n ? `${n} change${n > 1 ? 's are' : ' is'} saved on this phone and will be sent. ` : ''}${remoteData.at ? 'Lists as of ' + when(minuteISO(new Date(remoteData.at))) + '.' : ''}`;
 }
 function renderLists() {
   const d = data(), today = dayISO(), pinNow = pinText();
@@ -360,9 +431,11 @@ function renderClips() {
     el('button', { textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }), el('button', { textContent: 'Share', onclick: () => share(c) }),
     el('button', { className: 'plain', textContent: open === c.id ? 'Really delete?' : 'Delete', onclick: () => delClip(c) }),
     playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null,
-    c.busy ? el('small', { textContent: 'Sending to the hub…' }) : null,
-    c.text || c.reply ? el('span', { className: 't', style: 'flex-basis:100%', textContent: [c.text, c.reply].filter(Boolean).join('\n'), }) : null,
-    c.error || (hubOn() && !c.text && !c.busy) ? el('span', { style: 'flex-basis:100%' }, el('small', { textContent: c.error || '' }), hubOn() ? el('button', { textContent: 'Send to hub', onclick: () => upload(c.id) }) : null) : null))
+    c.text ? el('p', { dir: 'auto', style: 'flex-basis:100%;margin:6px 0 0', textContent: c.text }) : null,
+    c.reply ? el('p', { dir: 'auto', style: 'flex-basis:100%;margin:4px 0 0;font-weight:600', textContent: c.reply }) : null,
+    !hubOn() || c.hub === 'done' ? null : el('span', { style: 'flex-basis:100%;display:flex;align-items:center;justify-content:space-between;gap:10px' },
+      el('small', { className: 'dim', textContent: c.prog || (c.error ? c.error + (c.auto && c.retry ? '. The hub tries again by itself.' : '') : !c.auto ? '' : c.hub === 'waiting' ? 'On the hub, being turned into text' : hubOk ? 'Waiting to be sent' : 'Waiting for a signal') }),
+      !c.auto || c.error ? el('button', { textContent: c.error ? 'Try again' : 'Send to hub', onclick: () => resend(c) }) : null)))
     : [empty('None yet')]);
   $('meetings').replaceChildren(...(hubOn() ? [...remoteData.meetings].sort((a, b) => (b.started_at || '').localeCompare(a.started_at || '')) : []).flatMap((m, i) => [i ? null : el('h2', { textContent: 'Meeting notes' }),
     el('div', { className: 'card' }, el('b', { textContent: m.title || 'Meeting' }), el('p', { textContent: m.summary || '' }), ...(m.decisions || []).map(d => el('p', { className: 'dim', textContent: 'Decided: ' + d })),
@@ -386,6 +459,7 @@ async function share(c) {
 async function delClip(c) {
   if (open !== c.id) { open = c.id; renderClips(); setTimeout(() => { if (open === c.id) { open = null; renderClips(); } }, 4000); return; }
   open = null; if (playing === c.id) playing = null;
+  if (hubOn() && c.auto && c.hub !== 'done') { enqueue('clips', c.hid, 'DELETE'); refresh(); }
   await db('chunks', 'readwrite', s => s.delete(range(c.id))); await db('clips', 'readwrite', s => s.delete(c.id));
   clips = clips.filter(x => x.id !== c.id); renderClips();
 }
@@ -406,14 +480,13 @@ $('meet').onclick = () => command(rec.recording?.kind === 'meeting' ? 'stop' : '
 $('add').onsubmit = e => { e.preventDefault(); submit(editing?.k || 'tasks'); };
 $('addtask').onclick = e => { e.preventDefault(); submit('tasks'); };
 $('addevent').onclick = () => submit('events');
-async function setPin(t) {
-  if (hubOn()) try {
+function setPin(t) {
+  if (hubOn()) {
     const old = remoteData.screen?.pin?.id;
-    if (old) await send('api/pins/' + old, 'DELETE');
-    if (t) await send('api/pins', 'POST', { text: t });
-    await refresh();
-  } catch (e) { toast('Not saved: ' + e.message); }
-  else { local.pin = t; save('local', local); render(); push(); }
+    if (old) enqueue('pins', old, 'DELETE');
+    if (t) enqueue('pins', uid(), 'POST', { text: t });
+    render(); push(); refresh();
+  } else { local.pin = t; save('local', local); render(); push(); }
 }
 $('pinform').onsubmit = e => { e.preventDefault(); $('pin').blur(); setPin($('pin').value.trim()); };
 $('unpin').onclick = () => { $('pin').value = ''; setPin(''); };
@@ -423,7 +496,7 @@ $('hubform').onsubmit = e => {
   const url = $('huburl').value.trim(), token = $('hubtoken').value.trim();
   if (!/^https:\/\//.test(url) && !/^http:\/\/localhost/.test(url)) return toast('The address must start with https://');
   if (!token) return toast('Enter the token');
-  hub = { url, token }; save('hub', hub); hubState = ''; remoteData = { rev: 0, tasks: [], events: [], meetings: [], screen: null }; render(); refresh();
+  hub = { url, token }; save('hub', hub); hubState = ''; hubOk = false; remoteData = none(); queue.forEach(apply); saveHub(); render(); refresh();
 };
 $('huboff').onclick = () => { hub = { url: '', token: '' }; save('hub', hub); $('huburl').value = $('hubtoken').value = ''; render(); renderClips(); push(); };
 const copy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('Could not copy'); } };
@@ -432,7 +505,8 @@ $('copylog').onclick = () => copy(lines.join('\n'));
 $('nobt').hidden = !!navigator.bluetooth;
 navigator.storage?.persist?.().catch(() => {});
 render(); check();
-dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
+dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); sendClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
 refresh();
 setInterval(() => { if (rec.recording || state === 'on') render(); }, 1000);
 setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+addEventListener('online', () => refresh());

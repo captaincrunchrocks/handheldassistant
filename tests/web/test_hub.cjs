@@ -1,0 +1,89 @@
+// The phone page with a real hub, on and off the network: HUB_PYTHON=/path/to/python node tests/web/test_hub.cjs [shots-dir]
+// HUB_PYTHON needs hub/requirements.txt. Speech-to-text and Claude are stand-ins; nothing is paid for.
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
+const { spawn } = require('child_process');
+const root = path.join(__dirname, '../..'), shots = process.argv[2], tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub'));
+const type = { '.html': 'text/html', '.js': 'text/javascript' }, TOKEN = 'test-token';
+let heard = 0;
+const srv = http.createServer((q, r) => {
+  if (q.url.startsWith('/v1/')) { heard++; q.resume(); return q.on('end', () => r.end('{"text":"فكرني أكلم Karim بكرة"}')); }
+  const p = q.url.split('?')[0], f = path.join(root, 'web', p === '/' ? 'index.html' : path.basename(p));
+  if (!fs.existsSync(f)) { r.statusCode = 404; return r.end(); }
+  r.setHeader('content-type', type[path.extname(f)] || 'text/plain'); r.end(fs.readFileSync(f));
+});
+const ok = (c, w) => { console.log((c ? 'ok   ' : 'FAIL ') + w); if (!c) process.exitCode = 1; };
+const wait = async (f, w) => { for (let i = 0; i < 150; i++) { if (await f()) return ok(true, w); await new Promise(r => setTimeout(r, 100)); } ok(false, w); };
+
+(async () => {
+  await new Promise(r => srv.listen(0, r));
+  const me = `http://localhost:${srv.address().port}`, port = srv.address().port + 1, hub = `http://localhost:${port}`;
+  const py = spawn(process.env.HUB_PYTHON || 'python3', ['-B', '-c', `
+import app, uvicorn
+app.ex.ready = lambda: True
+app.ex.extract = lambda text, *a, **k: {"add_tasks": [{"title": "Call Karim", "due": ""}], "complete_task_ids": [], "add_events": [], "reply": "Added: Call Karim"}
+app.clips.start(); uvicorn.run(app.build_app(), host="127.0.0.1", port=${port}, log_level="warning")`],
+    { cwd: path.join(root, 'hub'), stdio: 'inherit', env: { ...process.env, HUB_TOKEN: TOKEN, HUB_MCP_SECRET: 's'.repeat(30), HUB_DB: tmp + '/hub.db', HUB_WEB_ORIGIN: me, STT_KEY: 'k', STT_URL: me + '/v1' } });
+  const api = async (p, method, body) => (await fetch(hub + '/api/' + p, { method, headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json();
+  const open = async () => (await api('sync?since=0')).tasks.filter(t => !t.deleted && !t.done).map(t => t.title).sort().join();
+  const b = await chromium.launch();
+  try {
+    for (let i = 0; i < 100; i++) try { await fetch(hub + '/health'); break; } catch { await new Promise(r => setTimeout(r, 200)); }
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), p = await ctx.newPage(), errs = [];
+    p.on('pageerror', e => errs.push(String(e)));
+    await p.goto(me);
+    const add = async t => { await p.fill('#title', t); await p.click('#addtask'); }, has = t => p.locator('#tasks', { hasText: t }).count();
+    const shot = n => shots && p.screenshot({ path: `${shots}/${n}.png` });
+    await add('Before the hub');
+    await p.click('nav [data-v=device]'); await p.fill('#huburl', hub); await p.fill('#hubtoken', TOKEN); await p.click('#hubform .main');
+    await p.click('nav [data-v=today]');
+    await wait(async () => await open() === 'Before the hub', 'tasks made before the hub move to it');
+    await api('tasks', 'POST', { title: 'From Claude' });
+
+    // no signal
+    await p.evaluate(() => dispatchEvent(new Event('online'))); await wait(() => has('From Claude'), 'a task added in Claude shows up');
+    await ctx.setOffline(true);
+    await add('On the train'); ok(await has('On the train') === 1, 'a task added without a signal shows at once');
+    await p.click('[aria-label="Mark done: From Claude"]'); ok(await has('From Claude') === 0, 'marking done works without a signal');
+    await p.fill('#pin', 'Gate 12'); await p.click('#pinform button');
+    await wait(async () => /3 changes are saved/.test(await p.textContent('#offline')), 'the page says how many changes are waiting'); await shot('offline');
+    ok(await open() === 'Before the hub,From Claude', 'the hub knows nothing yet');
+
+    // closed and opened again: the page itself needs a signal, the hub still can't be reached
+    await ctx.setOffline(false); await ctx.route(hub + '/**', r => r.abort());
+    await p.reload(); ok(await has('On the train') === 1 && await has('Before the hub') === 1 && await p.inputValue('#pin') === 'Gate 12', 'lists and waiting changes survive closing the page');
+
+    // a recording made without a signal; the second part fails once
+    await p.evaluate(async () => {
+      const m = await import('./core.js'), d = await new Promise(ok => { const r = indexedDB.open('ha', 1); r.onsuccess = () => ok(r.result); });
+      const t = d.transaction(['clips', 'chunks'], 'readwrite'), now = Date.now();
+      t.objectStore('clips').put({ id: now, hid: 'ltest1', auto: true, kind: 'ptt', start: now, end: now + 6e4, packets: 250 * 30 });
+      t.objectStore('clips').put({ id: now - 1e6, kind: 'meeting', start: now - 1e6, end: now - 9e5, packets: 250 });
+      for (let n = 0; n < 30; n++) { const b = new Uint8Array(250 * m.PKT); for (let i = 0; i < 250; i++) { const s = n * 250 + i; b[i * m.PKT] = s & 255; b[i * m.PKT + 1] = s >> 8; } t.objectStore('chunks').put({ id: now, n, b }); }
+      t.objectStore('chunks').put({ id: now - 1e6, n: 0, b: new Uint8Array(250 * m.PKT) });
+      await new Promise(ok => t.oncomplete = ok);
+    });
+    await p.reload(); await p.click('nav [data-v=recordings]');
+    await wait(async () => /Waiting for a signal/.test(await p.textContent('#clips')), 'the recording waits for a signal'); await shot('waiting');
+    await ctx.unroute(hub + '/**');
+    let puts = [], failed = false;
+    await ctx.route(hub + '/api/clips/**', r => { if (r.request().method() !== 'PUT') return r.continue(); const n = r.request().url().split('/').pop(); if (n === '1' && !failed) { failed = true; return r.abort(); } puts.push(n); r.continue(); });
+    await p.evaluate(() => dispatchEvent(new Event('online')));
+    await wait(() => failed, 'signal lost in the middle of the upload');
+    await new Promise(r => setTimeout(r, 300)); await p.evaluate(() => dispatchEvent(new Event('online')));
+    await wait(async () => /Added: Call Karim/.test(await p.textContent('#clips')), 'the recording becomes text and a task'); await shot('done');
+    ok(puts.join() === '0,1,2', 'only the missing parts were sent again (' + puts + ')');
+    ok(heard === 1, 'speech-to-text was used once; the older recording was left alone');
+    await p.click('nav [data-v=today]');
+    await wait(async () => await open() === 'Before the hub,Call Karim,On the train' && await has('Call Karim') === 1, 'everything arrived on the hub, once');
+    ok((await api('screen')).pin?.text === 'Gate 12', 'the pinned note arrived');
+    ok(await p.isHidden('#offline'), 'the notice is gone');
+
+    // an item deleted elsewhere while the phone was away
+    const gone = (await api('sync?since=0')).tasks.find(t => t.title === 'On the train').id;
+    await ctx.setOffline(true); await p.click('[aria-label="Mark done: On the train"]'); await api('tasks/' + gone, 'DELETE'); await ctx.setOffline(false);
+    await p.evaluate(() => dispatchEvent(new Event('online')));
+    await wait(async () => await p.evaluate(() => localStorage.getItem('ha.queue')) === '[]' && await p.isHidden('#offline'), 'a change to a deleted task does not block the rest');
+    ok(await open() === 'Before the hub,Call Karim', 'deleted stays deleted');
+    ok(!errs.length, 'no page errors ' + errs.join(' | '));
+  } finally { await b.close(); srv.close(); py.kill(); }
+})().catch(e => { console.error(e); process.exit(1); });

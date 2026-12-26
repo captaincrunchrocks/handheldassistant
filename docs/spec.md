@@ -53,7 +53,7 @@ in for the app.
 | Show status, Today screen, REC timer | Display | E-ink holds the image with no power |
 | Relay audio, hold a backlog if the phone is away | Display | The remote only needs to reach the display |
 | Store meeting audio | Phone (or hub) | 1 h ≈ 29 MB ADPCM |
-| Speech-to-text | Phone (Apple Speech) or hub (faster-whisper) | Bench Stage 16 decides, from measured accuracy |
+| Speech-to-text | Hub, through an online service (`hub/stt.py`) | A 32-bit Pi 4 can't run a good enough model; Stage 16 measures the accuracy |
 | Turn text into tasks / events / meeting notes | Hub, one Claude call | Mixed language, relative dates, decisions and action items |
 | Source of truth for data | **Hub** | The phone, the screen and Claude all read and write the same store |
 | Date resolution ("بكرة الساعة خمسة") | Claude, in the hub's time zone (`HUB_TZ`) | The prompt gives today's date and the zone |
@@ -152,7 +152,7 @@ Python, one process (`python app.py`, port 8787). Setup in `hub/README.md`.
 - **REST** (bearer `HUB_TOKEN`), for the app and the Pi tools: `/api/sync`,
   `/api/screen`, `POST /api/{tasks,events,pins}`, `PATCH`/`DELETE
   /api/{table}/{id}`, `POST /api/transcript` (text), `POST /api/audio` (WAV, when
-  the hub transcribes), `POST /api/meetings/{id}/items/{n}` (accept or undo an
+  the hub transcribes), `/api/clips/{id}` (recordings from the phone page, in parts, see `hub/clips.py`), `POST /api/meetings/{id}/items/{n}` (accept or undo an
   action item).
 - **Extraction:** one Claude call per clip or meeting, with structured JSON output:
   `add_tasks`, `complete_task_ids`, `add_events`, `meeting {title, summary,
@@ -188,10 +188,11 @@ SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
 
 ## 8. Open questions
 
-1. Egyptian Arabic and mixed speech accuracy: Apple Speech vs faster-whisper,
+1. Egyptian Arabic and mixed speech accuracy: the online service in `hub/stt.py`,
    near and at 1–2 m. **Bench Stage 16.**
 2. Arabic on the e-ink: done in 0.5.0 (`text.h`); check it on the real panel.
-3. Speech-to-text for the hub: faster-whisper has no 32-bit Raspberry Pi build, and turning text into
+3. Speech-to-text: built with an online service, not yet tried with a real key, and accuracy on mixed Egyptian
+   Arabic and English is unmeasured. Turning text into
    tasks needs a Claude Console account (paid API). Until then the hub shares tasks, events and pins only.
 4. iOS background: does a one-hour stream keep arriving with the phone locked? Test
    once the app runs on a phone.

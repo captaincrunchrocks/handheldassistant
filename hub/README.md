@@ -16,8 +16,8 @@ your tasks, events, meeting notes and screen pins (SQLite), and opens two doors:
 
 ## Two directions of sharing
 
-**Device → Claude.** A push-to-talk clip or a meeting is transcribed, sent to
-`/api/transcript`, and one Claude API call turns it into tasks, events and (for a
+**Device → Claude.** A push-to-talk clip or a meeting goes from the phone to the hub
+(`/api/clips`), is transcribed there, and one Claude API call turns it into tasks, events and (for a
 meeting) a summary and decisions (`extract.py`). They land in SQLite. In any Claude
 chat with the connector on, you can then ask "what did we decide in this morning's
 meeting?" or "what's due this week?" and Claude reads them with `list_meetings`,
@@ -76,19 +76,47 @@ On a PC, for development: `pip install -r requirements.txt`, set `HUB_TOKEN` and
 
 ## Turning speech into tasks (optional, paid)
 
-`extract.py` calls the Claude API, which needs a Claude Console account; a claude.ai plan doesn't include it. Without
-one, tasks, events and pins still work from the phone and from Claude. It uses `claude-opus-5-6` with adaptive
-thinking, effort `medium`, structured output and server-side refusal fallbacks. That model needs the standard 30-day
-data retention; under zero data retention set `HUB_MODEL=claude-opus-5-5`. Put `ANTHROPIC_API_KEY=...` in
-`/etc/handheld-hub.env`; the installer keeps it.
+Two services do this, each with its own key and its own bill. Without them, tasks, events and pins still work from
+the phone and from Claude, and recordings wait on the hub.
 
-## Speech-to-text
+| Step | Service | Price (checked 26 Dec 2026) |
+|---|---|---|
+| Speech to text (`stt.py`) | OpenAI `gpt-transcribe`, told to expect Arabic and English mixed | $0.0045 a minute, $0.27 an hour |
+| Text to tasks (`extract.py`) | Claude API, needs a Claude Console account (a claude.ai plan doesn't include it) | $4 per million tokens in, $20 out |
 
-The phone can transcribe on the device and send text (preferred), or send a WAV to
-`/api/audio` and let the hub transcribe with faster-whisper (`stt.py`, optional
-install; it has no build for 32-bit Raspberry Pi OS). **Egyptian Arabic accuracy is not proven for either path** — bench
-Stage 16 records 10 real clips (English, Arabic, mixed) and compares them before the
-app commits to one.
+```bash
+bash ~/handheldassistant/hub/keys.sh
+```
+
+It asks for both keys without showing them and stores them in `/etc/handheld-hub.env`, which only root can read.
+
+**Privacy.** Recordings go to OpenAI and the text goes to Anthropic. OpenAI
+[states](https://developers.openai.com/api/docs/guides/your-data) that this endpoint keeps no audio and that API data
+isn't used for training unless you opt in. Tell people before you record them.
+
+**Accuracy on Egyptian Arabic mixed with English is not proven yet.** Compare a few real clips with what you said.
+Another service with the same request format can be used with `STT_URL` and `STT_MODEL`
+(for example `https://api.groq.com/openai/v1` and `whisper-large-v3`), `STT_LANGUAGES` changes the language hints.
+Running it on the Pi itself was tried with Whisper: the size that understood the test clips needs about 1.8 GB of
+memory, and the smaller ones got them badly wrong. On a 64-bit computer without `STT_KEY`, `stt.py` uses
+faster-whisper if it is installed.
+
+`extract.py` uses `claude-opus-5-6` with adaptive thinking, effort `medium`, structured output and server-side refusal
+fallbacks. That model needs the standard 30-day data retention; under zero data retention set
+`HUB_MODEL=claude-opus-5-5`.
+
+## Away from home
+
+The hub stays at home and the phone reaches it over mobile data.
+
+- **No signal:** the phone page shows its last copy of the lists, keeps changes in a queue and sends them when the hub
+  answers again. If the same item was changed in two places, the last change to arrive wins.
+- **Recordings** go up by themselves in parts of about a minute (about 0.5 MB each; an hour is about 30 MB). After a
+  lost signal only the missing parts are sent.
+- The hub then works alone (`clips.py`): it retries failed steps for about 6 hours, survives a restart, and never pays
+  for the same speech twice unless a request was cut off midway. "Tomorrow" counts from when it was said.
+- The audio is deleted from the hub when its tasks are made. The phone keeps its copy until you delete it.
+- Opening the page after Bluefy closed it needs a signal. Leaving it open doesn't.
 
 ## Files
 
@@ -98,5 +126,7 @@ app commits to one.
 | `app.py` | REST routes + MCP tools, one Starlette app |
 | `store.py` | SQLite schema, revision-numbered sync, queries |
 | `extract.py` | Claude API call: transcript → tasks / events / meeting notes |
-| `stt.py` | optional faster-whisper transcription |
+| `keys.sh` | adds or changes the two paid keys |
+| `clips.py` | recordings from the phone: collects the parts, then text, then tasks |
+| `stt.py` | speech to text, online or with faster-whisper |
 | `test_hub.py` | offline test (no Claude call): REST, MCP tool list, pin → screen |

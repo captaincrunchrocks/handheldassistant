@@ -75,7 +75,103 @@ async def main():
             check((await c.get("/health")).json()["connector"] is False, "health reports no public host")
             r = await c.post("/mcp/wrong", headers=MH, json={})
             check(r.status_code == 404, "wrong MCP path is 404")
+            r1 = (await c.post("/api/tasks", headers=H, json={"id": "p1", "title": "Once"})).json()
+            r2 = (await c.post("/api/tasks", headers=H, json={"id": "p1", "title": "Once"})).json()
+            check(r1 == r2 and r1["id"] == "p1", "a repeated create from the phone makes one task")
+            await recordings(c)
     print("all hub tests passed")
+
+
+async def recordings(c):
+    """Parts in any order, twice, with a hub restart and failing services in between."""
+    import io, json, subprocess, wave, threading, http.server
+    import clips, stt
+    here = os.path.dirname(os.path.abspath(__file__))
+    tmp = tempfile.mkdtemp()
+    subprocess.run([sys.executable, "-B", os.path.join(here, "../app/Checks/make_packets.py")], cwd=tmp, check=True)
+    packets, pcm = (open(f"{tmp}/{n}.bin", "rb").read() for n in ("packets", "pcm"))
+    parts = [packets[i:i + 166 * 40] for i in range(0, len(packets), 166 * 40)]
+    got = []
+
+    class Service(http.server.BaseHTTPRequestHandler):      # stands in for the speech-to-text service
+        code = 500
+
+        def do_POST(self):
+            got.append((self.path, self.headers["authorization"], self.rfile.read(int(self.headers["content-length"]))))
+            out = json.dumps({"text": "buy milk tomorrow"}).encode()
+            self.send_response(Service.code)
+            self.send_header("content-length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def log_message(self, *a): pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Service)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    u, info = "/api/clips/l1abc", {"parts": len(parts), "kind": "ptt", "started_at": "2026-12-20T21:30:00.000Z"}
+    check((await c.get(u)).status_code == 401, "recordings need the token")
+    check((await c.put(u + "/0", content=parts[0])).status_code == 401, "parts need the token")
+    check((await c.get(u, headers=H)).json() == {"id": "l1abc", "state": "new", "parts": []}, "unknown recording is new")
+    check((await c.get("/api/clips/..%2Fx", headers=H)).status_code in (400, 404, 405), "a path is not an id")
+    check((await c.put(u + "/0", headers=H, content=b"x" * 100)).status_code == 400, "refuses a broken part")
+    await c.put(f"{u}/1", headers=H, content=parts[1])
+    check((await c.post(u, headers=H, json=info)).status_code == 400, "refuses to start with parts missing")
+    check((await c.get(u, headers=H)).json()["parts"] == [1], "says which parts it has")
+    for n in (2, 0, 1):
+        await c.put(f"{u}/{n}", headers=H, content=parts[n]) if n < len(parts) else None
+    for _ in range(2):
+        check((await c.post(u, headers=H, json=info)).json()["state"] == "waiting", "recording accepted")
+
+    app.clips.step()
+    r = (await c.get(u, headers=H)).json()
+    check(r["state"] == "waiting" and "not set up" in r["error"], "without a key the recording waits and says why")
+    os.environ.update(STT_KEY="secret-key", STT_URL=f"http://127.0.0.1:{srv.server_port}/v1")
+    check(app.clips.step() is False, "it doesn't retry at once")
+    app.clips = clips.Clips(app.store, app.clips.folder, app._ingest)       # restart
+    app.clips.step()
+    r = (await c.get(u, headers=H)).json()
+    check("500" in r["error"] and "secret" not in r["error"], "a failing service is reported without the key")
+    Service.code = 200
+    await c.post(u, headers=H, json=info)
+    app.ex.ready = lambda: False
+    app.clips.step()
+    r = (await c.get(u, headers=H)).json()
+    check(r["transcript"] == "buy milk tomorrow" and "Claude key" in r["error"], "text is kept when the Claude key is missing")
+    body = got[-1][2]
+    sent = body[body.index(b"RIFF"):]
+    with wave.open(io.BytesIO(sent)) as w:
+        check(w.readframes(w.getnframes())[:len(pcm)] == pcm, "audio sent equals the reference decoder, gaps silent")
+    check(got[-1][0] == "/v1/audio/transcriptions" and body.count(b'name="languages[]"') == 2, "both languages are hinted")
+
+    said = {}
+    app.ex.ready = lambda: True
+    app.ex.extract = lambda text, kind, tz, tasks, events, now: said.update(now=now) or {
+        "add_tasks": [{"title": "Buy milk", "due": "2026-12-21"}], "complete_task_ids": [], "add_events": [], "reply": "Added"}
+    n = len(got)
+    await c.post(u, headers=H, json=info)
+    app.clips.step()
+    r = (await c.get(u, headers=H)).json()
+    check(r["state"] == "done" and r["reply"] == "Added", "recording becomes a task")
+    check(len(got) == n, "the audio is not sent (or paid for) twice")
+    check(said["now"].isoformat()[:16] == "2026-12-20T23:30", "dates count from when it was said, in local time")
+    check(not os.path.exists(os.path.join(app.clips.folder, "l1abc")), "audio is deleted from the hub")
+    await c.post(u, headers=H, json=info)
+    app.clips.step()
+    check(sum(t["title"] == "Buy milk" for t in app.store.tasks()) == 1, "announcing it again adds nothing")
+    await c.put("/api/clips/l2/0", headers=H, content=parts[0])
+    await c.request("DELETE", "/api/clips/l2", headers=H)
+    check(not os.path.exists(os.path.join(app.clips.folder, "l2")) and app.clips.step() is False, "a deleted recording is dropped")
+
+    long = f"{tmp}/long.wav"                                              # 25 min of noise, quiet at 9:45
+    noise = os.urandom(32000 * 5)
+    with wave.open(long, "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", ""))
+        for i in range(300):
+            w.writeframes(bytes(len(noise)) if i == 117 else noise)
+    ps = list(stt.pieces(long))
+    check(len(ps) == 3 and ps[-1][1] == 25 * 60 * 16000 and max(len(p) for p, _ in ps) < 25e6, "long meetings go in pieces under 25 MB")
+    check(585 <= ps[0][1] / 16000 <= 590, f"cut in the quiet part ({ps[0][1] / 16000:.1f} s)")
 
 
 asyncio.run(main())

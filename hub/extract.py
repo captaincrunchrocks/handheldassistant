@@ -76,11 +76,17 @@ Rules:
 - reply is shown on a small e-ink screen: one line, under 70 characters."""
 
 
+def ready() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+                or os.path.isdir(os.path.expanduser("~/.config/anthropic")))      # ant auth login
+
+
 def extract(transcript: str, kind: str, tz: str, open_tasks: list[dict], upcoming: list[dict],
-            client: anthropic.Anthropic | None = None) -> dict:
-    """kind is "ptt" (push-to-talk clip) or "meeting". Returns the schema above as a dict."""
+            client: anthropic.Anthropic | None = None, now: datetime | None = None) -> dict:
+    """kind is "ptt" (push-to-talk clip) or "meeting". now: when it was said, which can be hours
+    before it reaches the hub. Returns the schema above as a dict."""
     client = client or anthropic.Anthropic()
-    now = datetime.now(ZoneInfo(tz))
+    now = now or datetime.now(ZoneInfo(tz))
     context = {
         "now_local": now.isoformat(timespec="minutes"),
         "weekday": now.strftime("%A"),

@@ -23,7 +23,7 @@ say "1/4 Installing the hub in $APP"
 sudo apt-get update -qq
 sudo apt-get install -y -qq python3-venv python3-dev gcc libffi-dev curl >/dev/null
 sudo mkdir -p "$APP"
-sudo install -m 644 "$SRC"/{app,extract,store,stt}.py "$SRC/requirements.txt" "$APP/"
+sudo install -m 644 "$SRC"/{app,clips,extract,store,stt}.py "$SRC/requirements.txt" "$APP/"
 [ -x "$APP/venv/bin/python" ] || sudo python3 -m venv "$APP/venv"
 sudo "$APP/venv/bin/pip" install -q --disable-pip-version-check --prefer-binary -r "$APP/requirements.txt"
 
@@ -116,6 +116,8 @@ CLAUDE  (claude.ai/customize/connectors > Add custom connector)
   URL:             https://$HOST/mcp
   Sign-in method:  API key, sent as "Authorization: Bearer"
   Key:             $MCP
+
+SPEECH TO TASKS:   $(grep -q '^STT_KEY=' <<<"$KEEP" && echo on || echo "off. To turn it on: bash $SRC/keys.sh")
 
 Keep both keys private: anyone who has one can read and change your lists.
 A new address can take up to 10 minutes to work.

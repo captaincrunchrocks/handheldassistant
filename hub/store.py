@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS meetings (
 CREATE TABLE IF NOT EXISTS pins (
   id TEXT PRIMARY KEY, text TEXT NOT NULL, source TEXT DEFAULT '', expires_at TEXT DEFAULT '',
   created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS clips (
+  id TEXT PRIMARY KEY, kind TEXT DEFAULT 'ptt', started_at TEXT DEFAULT '', ended_at TEXT DEFAULT '',
+  state TEXT DEFAULT 'waiting', transcript TEXT DEFAULT '', pos INTEGER DEFAULT 0, heard INTEGER DEFAULT 0,
+  reply TEXT DEFAULT '', error TEXT DEFAULT '', tries INTEGER DEFAULT 0, next_try REAL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS tasks_rev ON tasks(rev);
 CREATE INDEX IF NOT EXISTS events_rev ON events(rev);
 CREATE INDEX IF NOT EXISTS events_start ON events(start);
@@ -71,6 +75,17 @@ class Store:
             self.db.execute("INSERT OR IGNORE INTO meta VALUES ('rev', '0')")
             self.db.commit()
 
+    # ---- recordings being worked on (clips.py) ----
+    def read(self, sql: str, *args: Any) -> dict[str, Any] | None:
+        with self.lock:
+            r = self.db.execute(sql, args).fetchone()
+        return dict(r) if r else None
+
+    def write(self, sql: str, *args: Any) -> None:
+        with self.lock:
+            self.db.execute(sql, args)
+            self.db.commit()
+
     # ---- revision counter ----
     def _bump(self) -> int:
         cur = self.db.execute("UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k = 'rev' RETURNING v")
@@ -102,9 +117,13 @@ class Store:
         for k in JSON_FIELDS:
             if k in data and not isinstance(data[k], str):
                 data[k] = json.dumps(data[k], ensure_ascii=False)
-        id_ = fields.get("id") or new_id()
+        id_ = str(fields.get("id") or new_id())
         ts = now_utc()
         with self.lock:
+            # The phone repeats a request whose answer it never got: same id, nothing new.
+            old = self.db.execute(f"SELECT * FROM {table} WHERE id = ?", (id_,)).fetchone()
+            if old:
+                return self._row(table, old)
             rev = self._bump()
             names = ", ".join(f'"{c}"' for c in data)
             marks = ", ".join("?" for _ in data)
