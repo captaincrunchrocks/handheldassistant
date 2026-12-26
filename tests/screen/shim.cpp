@@ -18,5 +18,12 @@ int screen(const char *doc, const char *text, const char *sub, int flags, int se
   drawStrip(g, {text, sub, h.key1, !!(flags & 1), !!(flags & 2), !!(flags & 4), h.key2}, 0, 1);
   return g.out;
 }
+int lockScreen(const uint8_t *pic, int n, const char *text) {
+  g.out = 0; memset(px, 0, sizeof(px));
+  drawLock(g, pic, n, 0, 1);
+  drawStrip(g, {text, nullptr, nullptr, true, true, false}, 0, 1);
+  return g.out;
+}
+const char *pages(const char *doc, int sec, int at) { static std::string s; s = pageLabel(parse(doc), sec, at); return s.c_str(); }
 const uint8_t *pixels() { return &px[0][0]; }
 }

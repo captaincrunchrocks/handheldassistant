@@ -112,7 +112,7 @@ class Clips:
                 raise ValueError("parts are missing")
             self.store.write(
                 "INSERT INTO clips (id, kind, started_at, ended_at, state) VALUES (?, ?, ?, ?, 'waiting')",
-                id_, "meeting" if info.get("kind") == "meeting" else "ptt",
+                id_, info["kind"] if info.get("kind") in ("meeting", "note", "code") else "ptt",
                 str(info.get("started_at", "")), str(info.get("ended_at", "")))
         elif c["state"] == "waiting":
             self.store.write("UPDATE clips SET tries = 0, next_try = 0 WHERE id = ?", id_)
@@ -143,7 +143,7 @@ class Clips:
     def step(self) -> bool:
         """Works on one waiting recording. False when there is nothing to do now."""
         c = self.store.read("SELECT * FROM clips WHERE state = 'waiting' AND tries < ? AND next_try <= ? "
-                            "ORDER BY started_at LIMIT 1", self.TRIES, time.time())
+                            "ORDER BY kind != 'code', started_at LIMIT 1", self.TRIES, time.time())
         if not c:
             return False
         id_ = c["id"]

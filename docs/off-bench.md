@@ -32,6 +32,9 @@ Move both boards to chargers, away from the PC. Open the page in Bluefy, **Conne
 - [ ] Device → Software updates shows a version for **both** Display and Remote
 - [ ] An event today at 10:00–11:00 shows in the first column
 - [ ] An event tomorrow with an Arabic title: letters joined, reading right to left
+- [ ] With a code set on the Device page: KEY3 locks the display, holding the remote and saying the code
+      opens it, another word does not, and it locks by itself after 5 minutes.
+- [ ] Record note on the Notes page, talk to the remote, Stop and save: it becomes a note, not a task.
 - [ ] KEY2 on the display goes from calendar to tasks to notes, KEY1 shows the next page of the same
       thing (the three days after, more tasks, more notes), and the three buttons under
       the preview on the phone change the section too
@@ -66,7 +69,7 @@ The most important part. Stay on the page with the screen on.
 
 ## E. Into the cases
 
-- [ ] KEY1 and KEY2 on the display can still be pressed. Every display update needs KEY1.
+- [ ] KEY1, KEY2 and KEY3 on the display can still be pressed. Every display update needs KEY1.
 - [ ] The display's USB-C, BOOT and RESET can be reached, at least by opening the case. That is the way
       back if everything else fails.
 - [ ] The remote's button can be pressed, and its battery unplugged, after opening the case

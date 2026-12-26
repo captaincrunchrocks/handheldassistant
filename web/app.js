@@ -1,5 +1,5 @@
-import { U, Clips, Sender, wav, screenText, latestNotes, screenChunks, sortTasks, sha256, dayISO, minuteISO } from './core.js';
-import { preview } from './preview.js';
+import { U, Clips, Sender, wav, screenText, latestNotes, screenChunks, sortTasks, sha256, saysCode, packPic, dayISO, minuteISO } from './core.js';
+import { preview, lockPreview } from './preview.js';
 
 const $ = id => document.getElementById(id);
 // Everything typed, spoken or fetched goes in as text, never as markup.
@@ -12,7 +12,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem('ha.' + k)
 const save = (k, v) => { try { localStorage.setItem('ha.' + k, JSON.stringify(v)); } catch (e) { log('Could not save: ' + e.message); } };
 let local = { tasks: [], events: [], notes: [], pin: '', ...load('local') };
 let hub = load('hub', { url: '', token: '' });
-const none = () => ({ rev: 0, at: 0, tasks: [], events: [], meetings: [], notes: [], notesOk: false, screen: null });      // notesOk: this hub can store notes
+const none = () => ({ rev: 0, at: 0, tasks: [], events: [], meetings: [], notes: [], notesOk: false, codesOk: false, screen: null });      // notesOk: this hub can store notes
 // With a hub, the phone keeps a copy of its lists and a queue of changes it hasn't been told about yet.
 let remoteData = { ...none(), ...load('copy') }, queue = load('queue', []), hubState = '', hubOk = false;
 const hubOn = () => !!(hub.url && hub.token);
@@ -43,13 +43,17 @@ function flush(c) {
   writing = writing.then(() => db('chunks', 'readwrite', s => s.put({ id: c.id, n, b }))).then(() => db('clips', 'readwrite', s => s.put(row)))
     .catch(e => { log('Could not save audio: ' + e); toast('The phone could not save the recording. Is storage full?'); });
 }
+// The display's lock. The code and the picture stay on this phone; the display only hears "open".
+let lock = { on: false, set: false, pic: false, known: false }, lockCode = load('code', ''), lockPic = load('lockpic', '');
+let noteUntil = 0;                       // the Notes page's button was tapped: the recording that starts now is a note
 const rec = new Clips({
-  open(c) { c.hid = uid(); c.auto = hubOn(); pending = []; chunkN = 0; render(); },
+  open(c) { if (c.kind === 'meeting' && Date.now() < noteUntil) c.kind = 'note'; noteUntil = 0; if (c.kind === 'ptt' && lock.on) c.kind = 'code'; c.unsure = !lock.known; c.hid = uid(); c.auto = hubOn(); pending = []; chunkN = 0; render(); },
   packet(c, b) { pending.push(b); if (pending.length >= 250) flush(c); },
   async close(c) {
     flush(c); render();
     if (!c.packets) return;
     await writing;
+    if (c.unsure && c.kind === 'ptt' && lock.on) { c.kind = 'code'; await db('clips', 'readwrite', s => s.put(c)); }      // it came before the display said it is locked
     log(`${c.kind}: ${(c.packets * 0.02).toFixed(1)} s saved`);
     clips = await db('clips', 'readonly', s => s.getAll());
     render(); renderClips();
@@ -66,7 +70,8 @@ const PART = 12;                                                         // stor
 async function doSendClips() {
   if (!hubOn()) return;
   let waiting = false, done = false;
-  for (const c of clips.filter(c => c.auto && c.hub !== 'done').sort((a, b) => a.start - b.start)) {
+  // An older hub would turn a note into tasks, so it waits for the hub's update.
+  for (const c of clips.filter(c => c.auto && c.hub !== 'done' && (c.kind !== 'note' || remoteData.notesOk) && (c.kind !== 'code' || remoteData.codesOk)).sort((a, b) => (b.kind === 'code') - (a.kind === 'code') || a.start - b.start)) {
     const was = JSON.stringify([c.hub, c.text, c.reply, c.error]), keep = async o => { Object.assign(c, o); if (clips.includes(c)) await db('clips', 'readwrite', s => s.put({ ...c, prog: undefined })); };
     try {
       let s = await api('api/clips/' + c.hid);
@@ -85,10 +90,12 @@ async function doSendClips() {
       c.prog = '';
       if (s.state === 'done') done = true; else waiting = true;
       Object.assign(c, { kind: s.kind === 'note' ? 'note' : c.kind, hub: s.state, text: s.transcript || '', reply: s.reply || '', error: s.error || '', retry: s.retry });
+      if (c.kind === 'code' && s.state === 'done') { await tryCode(c); continue; }
       if (was !== JSON.stringify([c.hub, c.text, c.reply, c.error])) await keep({});
     } catch (e) {
       c.prog = ''; log('Recording: ' + e.message);
       if (e.status >= 400 && e.status < 500 && e.status !== 401) { await keep({ auto: false, error: 'Not sent: ' + ([404, 405].includes(e.status) ? 'the hub needs its update' : e.message) }); continue; }
+      if (c.kind === 'code' && lock.on && !c.told) { c.told = true; command('lock net'); }
       renderClips(); break;                                              // no signal: the next refresh tries again
     }
   }
@@ -96,7 +103,20 @@ async function doSendClips() {
   if (done) refresh();
   clearTimeout(askT);
   asks = waiting ? asks + 1 : 0;
-  if (waiting && !document.hidden) askT = setTimeout(sendClips, asks < 20 ? 3000 : 15000);
+  if (waiting && !document.hidden) askT = setTimeout(sendClips, clips.some(c => c.kind === 'code' && c.auto) ? 1000 : asks < 20 ? 3000 : 15000);
+}
+// What was said to the locked display. The right code opens it and leaves no trace. Anything else is
+// kept, but not used as a command, because someone else may have said it.
+async function tryCode(c) {
+  enqueue('clips', c.hid, 'DELETE');
+  const right = lockCode && saysCode(c.text, lockCode), late = Date.now() - (c.end || c.start) > 120000;
+  if (right) { await eraseClip(c); if (lock.on && !late) command('lock open'); }
+  else {
+    Object.assign(c, { kind: 'ptt', auto: false, hub: '', hid: uid(), reply: 'Said while the display was locked, so it was not used.' });
+    await db('clips', 'readwrite', s => s.put({ ...c, prog: undefined }));
+    if (lock.on) command('lock no');
+  }
+  refresh();
 }
 async function resend(c) {
   Object.assign(c, { hid: c.hid || uid(), auto: true, again: true, error: '' }); asks = 0;
@@ -155,7 +175,7 @@ async function doRefresh() {
     let s = await api('api/sync?since=' + remoteData.rev);
     if (s.rev < remoteData.rev || s.notes && !remoteData.notesOk && remoteData.rev) { remoteData.rev = 0; s = await api('api/sync?since=0'); }      // another or restored database
     if (!remoteData.rev) remoteData = { ...none(), screen: remoteData.screen };
-    remoteData.notesOk = !!s.notes;
+    remoteData.notesOk = !!s.notes; remoteData.codesOk = !!s.codes;
     for (const k of ['tasks', 'events', 'meetings', 'notes']) {
       const m = new Map(remoteData[k].map(x => [x.id, x]));
       for (const x of s[k] || []) x.deleted ? m.delete(x.id) : m.set(x.id, x);
@@ -240,10 +260,12 @@ async function link() {
   }
   linking = false; render();
 }
-async function listen(c, f) { c.addEventListener('characteristicvaluechanged', e => f(e.target.value)); await c.startNotifications(); }
+// A browser may hand out the same object after a reconnect: then the old listener must go, or everything counts twice.
+const heardBy = new WeakMap();
+async function listen(c, f) { const h = e => f(e.target.value); c.removeEventListener('characteristicvaluechanged', heardBy.get(c)); heardBy.set(c, h); c.addEventListener('characteristicvaluechanged', h); await c.startNotifications(); }
 function gone() {
   if (state !== 'on') return;
-  state = 'off'; ch = {}; fw = {}; remoteSeen = 0;
+  state = 'off'; ch = {}; fw = {}; remoteSeen = 0; lock.known = false;
   log('Disconnected'); rec.finish(); render();
   if (wanted) setTimeout(link, 500);
 }
@@ -253,6 +275,8 @@ function drop() {
 }
 function status(t) {
   if (t.startsWith('page ')) { page = +t.slice(5); return render(); }
+  if (t.startsWith('lock ')) { const [on, set, pic] = t.slice(5).split(' ').map(x => x === '1'); lock = { on, set, pic, known: true }; return render(); }
+  if (t.startsWith('lockpic')) { lock.pic ||= t === 'lockpic ok'; toast(t === 'lockpic ok' ? 'The display has the picture' : 'The display could not keep the picture'); return render(); }
   remoteSeen = Date.now();
   if (!/^(idle|rec|ptt) /.test(t)) log(t);
   rec.status(t); render();
@@ -274,7 +298,7 @@ function push() {
   clearTimeout(pushT);
   pushT = setTimeout(async () => {
     const all = doc(), t = all.slice(all.indexOf('\n'));            // the clock alone is no reason to redraw
-    if (state !== 'on' || !ch.screen || t === shown || sender) return;
+    if (state !== 'on' || !ch.screen || t === shown || sender || picBusy) return;
     try { for (const c of screenChunks(all)) await write(ch.screen, c); shown = t; } catch (e) { log('Screen: ' + why(e)); }
     render();
   }, 800);
@@ -358,9 +382,10 @@ function render() {
   $('s-remote').textContent = heard ? 'Linked' : on ? 'Not heard from' : '–'; $('s-remote').className = heard ? 'good' : '';
   const r = rec.recording;
   $('rec').hidden = !r;
-  if (r) { $('reckind').textContent = r.kind === 'ptt' ? 'Listening' : 'Recording a meeting'; $('recstop').hidden = r.kind === 'ptt'; $('rectime').textContent = mmss((Date.now() - r.start) / 1000); }
-  $('meet').textContent = r?.kind === 'meeting' ? 'Stop meeting' : 'Start meeting'; $('meet').className = 'wide ' + (r?.kind === 'meeting' ? 'stop' : 'main'); $('meet').disabled = !on;
-  renderLists(); renderNotes(); renderEink(); renderFw();
+  if (r) { $('reckind').textContent = { ptt: 'Listening', code: 'Listening for the code', note: 'Recording a note' }[r.kind] || 'Recording a meeting'; $('recstop').hidden = /ptt|code/.test(r.kind); $('rectime').textContent = mmss((Date.now() - r.start) / 1000); }
+  $('meet').textContent = r?.kind === 'meeting' ? 'Stop meeting' : 'Start meeting'; $('meet').className = 'wide ' + (r?.kind === 'meeting' ? 'stop' : 'main'); $('meet').disabled = !on || r?.kind === 'note';
+  $('recnote').textContent = r?.kind === 'note' ? 'Stop and save' : 'Record note'; $('recnote').className = r?.kind === 'note' ? 'stop' : ''; $('recnote').disabled = !!r && r.kind !== 'note';
+  renderLists(); renderNotes(); renderEink(); renderLock(); renderFw();
   $('hubstate').textContent = hubOn() ? hubState || 'Connecting…' : 'Off';
   const n = queue.length, off = hubOn() && !hubOk && hubState;
   $('offline').hidden = !off;
@@ -388,17 +413,26 @@ let noteEdit = null;
 function renderNotes() {
   const l = [...data().notes].sort((a, b) => new Date(b.at) - new Date(a.at)), old = hubOn() && hubOk && !remoteData.notesOk;
   $('noteold').hidden = !old;
-  const key = JSON.stringify([l, playing, clips.map(c => c.hid), noteEdit]);
+  const wait = clips.filter(c => c.kind === 'note' && !l.some(n => n.id === c.hid)).sort((a, b) => b.start - a.start);
+  const state = c => c.prog || c.error || (!hubOn() ? 'Kept as audio. It becomes text once the hub is set up.' : old ? "Waiting for the hub's update" : c.hub === 'done' ? c.reply : c.hub === 'waiting' ? 'Being turned into text' : hubOk ? 'Waiting to be sent' : 'Waiting for a signal');
+  const key = JSON.stringify([l, playing, clips.map(c => c.hid), open, wait.map(c => [c.id, state(c)]), noteEdit]);
   if (key === renderNotes.key) return;
   renderNotes.key = key;
   $('savenote').textContent = noteEdit ? 'Save changes' : 'Save note'; $('cancelnote').hidden = !noteEdit;
-  $('notelist').replaceChildren(...l.length ? l.map(n => { const c = clipOf(n); return el('li', { style: 'flex-wrap:wrap;padding-block:10px;gap:2px 6px' },
+  const waiting = wait.map(c => el('li', { style: 'flex-wrap:wrap;padding-block:10px;gap:2px 6px' },
+    el('small', { style: 'flex:1', textContent: `${when(minuteISO(new Date(c.start)))} · ${mmss(c.packets * 0.02)}` }),
+    el('button', { className: 'plain', textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }),
+    c.error && hubOn() ? el('button', { className: 'plain', textContent: 'Try again', onclick: () => resend(c) }) : null,
+    el('button', { className: 'plain', textContent: open === c.id ? 'Really delete?' : 'Delete', onclick: () => delClip(c) }),
+    el('p', { className: 'dim', style: 'flex-basis:100%', textContent: state(c) }),
+    playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null));
+  $('notelist').replaceChildren(...waiting, ...l.length ? l.map(n => { const c = clipOf(n); return el('li', { style: 'flex-wrap:wrap;padding-block:10px;gap:2px 6px' },
     el('small', { style: 'flex:1', textContent: when(minuteISO(new Date(n.at))) }),
     c ? el('button', { className: 'plain', textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }) : null,
     el('button', { className: 'plain', textContent: 'Edit', onclick: () => { noteEdit = n.id; $('note').value = n.text; $('note').focus(); render(); } }),
     el('button', { className: 'plain', textContent: 'Delete', onclick: () => removeNote(n) }),
     el('p', { dir: 'auto', style: 'flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere', textContent: n.text }),
-    c && playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null); }) : [empty('No notes yet')]);
+    c && playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null); }) : waiting.length ? [] : [empty('No notes yet')]);
 }
 async function removeNote(n) {                         // with its recording; Undo brings back the text
   const c = clipOf(n);
@@ -440,9 +474,50 @@ async function submit(k) {
 function renderEink() {
   for (const b of $('pages').children) { b.className = +b.dataset.p === page ? 'main' : ''; b.setAttribute('aria-pressed', +b.dataset.p === page); }
   if (view !== 'device') return;
-  const r = rec.recording, strip = { text: r ? r.kind === 'ptt' ? 'Listening...' : 'REC  ' + mmss((Date.now() - r.start) / 1000) : 'Hold the remote button to talk', rec: !!r, remote: Date.now() - remoteSeen < 6000, phone: state === 'on' };
-  const t = doc(), key = t + JSON.stringify(strip) + page;
-  if (key !== renderEink.key) { renderEink.key = key; preview($('eink'), t, strip, page); }
+  const r = rec.recording, strip = { text: r ? /ptt|code/.test(r.kind) ? 'Listening...' : 'REC  ' + mmss((Date.now() - r.start) / 1000) : 'Hold the remote button to talk', rec: !!r, remote: Date.now() - remoteSeen < 6000, phone: state === 'on' };
+  if (lock.on && !r) Object.assign(strip, { text: 'Hold the remote, say your code', locked: true });
+  const t = doc(), key = t + JSON.stringify(strip) + page + lock.on + lockPic.length;
+  if (key !== renderEink.key) { renderEink.key = key; preview($('eink'), t, strip, page); if (lock.on) lockPreview($('eink'), unb64(lockPic)); }
+}
+const b64 = b => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); }, unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+function renderLock() {
+  const on = state === 'on' && lock.known;
+  $('lockstate').textContent = !on ? state === 'on' ? 'Update the display first, further down this page.' : 'Connect the display first.'
+    : !hubOn() || !remoteData.codesOk ? 'The hub on the Pi needs its update before it can hear a code.'
+    : lock.on ? 'Locked now' : lock.set ? 'On. It locks after 5 minutes without use, or with KEY3.' : 'Off';
+  $('locknow').hidden = !on || !lock.set; $('locknow').textContent = lock.on ? 'Unlock' : 'Lock now';
+  $('lockoff').hidden = !on || !lock.set; $('lockset').textContent = lock.set ? 'New code' : 'Turn on';
+  $('lockset').disabled = !on || !hubOn() || !remoteData.codesOk;
+  $('picsend').disabled = !on || !grey || picBusy;
+  $('picbox').hidden = !grey;
+}
+// The chosen picture, made grey and cut to its edges. Only black or white can be shown, so a slider sets what becomes black.
+let grey = null, picBusy = false;
+async function choosePic(file) {
+  try {
+    const u = URL.createObjectURL(file), im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = u; });
+    const draw = (sx, sy, sw, sh, w, h) => { const c = el('canvas', { width: w, height: h }), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; g.drawImage(im, sx, sy, sw, sh, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data, o = new Uint8Array(w * h); for (let i = 0; i < o.length; i++) o[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; return o; };
+    const W = im.naturalWidth, H = im.naturalHeight, k = Math.min(1, 800 / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k)), a = draw(0, 0, W, H, w, h);
+    const back = a[0]; let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.abs(a[y * w + x] - back) > 24) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    if (x1 < 0) throw Error('it is all one colour');
+    const cw = x1 - x0 + 1, chh = y1 - y0 + 1, z = Math.min(560 / cw, 380 / chh), pw = Math.max(1, Math.round(cw * z)), ph = Math.max(1, Math.round(chh * z));
+    const px = draw(x0 / k, y0 / k, cw / k, chh / k, pw, ph);
+    if (back < 100) for (let i = 0; i < px.length; i++) px[i] = 255 - px[i];       // light on dark: turn it round, the screen is white
+    const hist = new Array(256).fill(0); for (const v of px) hist[v]++;             // the level that best splits dark from light (Otsu)
+    let sum = 0, sb = 0, nb = 0, best = 0, cut = 128; hist.forEach((c, i) => sum += c * i);
+    hist.forEach((c, i) => { nb += c; sb += c * i; const nf = px.length - nb; if (nb && nf) { const d = sb / nb - (sum - sb) / nf, v = nb * nf * d * d; if (v > best) { best = v; cut = i + 1; } } });
+    grey = { px, w: pw, h: ph }; $('piccut').value = cut; URL.revokeObjectURL(u); showPic();
+  } catch (e) { toast('That picture could not be used: ' + (e.message || 'unknown format')); }
+}
+const packed = () => packPic(grey.px, grey.w, grey.h, +$('piccut').value);
+function showPic() { renderLock(); const c = $('picshow').getContext('2d'); c.fillStyle = '#e6e5dd'; c.fillRect(0, 0, 648, 438); lockPreview($('picshow'), packed()); }
+async function sendPic() {
+  const p = packed(); picBusy = true; clearTimeout(pushT); renderLock();
+  try { const l = screenChunks(p); for (let i = 0; i < l.length; i++) { await write(ch.screen, l[i]); if (i % 10 === 0) $('picsend').textContent = `Sending ${Math.round(i / l.length * 100)}%`; }
+    lockPic = b64(p); save('lockpic', lockPic); } catch (e) { toast('Not sent: ' + why(e)); }
+  picBusy = false; $('picsend').textContent = 'Send to the display'; render(); push();
 }
 function renderFw() {
   const k = Object.keys(fw), out = [];
@@ -463,9 +538,9 @@ function renderFw() {
 let playing = null, playURL = '';
 function renderClips() {
   renderNotes();
-  const own = new Set(data().notes.map(n => n.id)), l = clips.filter(c => !own.has(c.hid)).sort((a, b) => b.start - a.start);
+  const own = new Set(data().notes.map(n => n.id)), l = clips.filter(c => c.kind !== 'note' && !own.has(c.hid)).sort((a, b) => b.start - a.start);
   $('clips').replaceChildren(...l.length ? l.map(c => el('li', { style: 'flex-wrap:wrap;padding-block:10px' },
-    el('span', { className: 't' }, { ptt: 'Voice command', note: 'Note' }[c.kind] || 'Meeting', el('small', { textContent: `${when(minuteISO(new Date(c.start)))} · ${mmss(c.packets * 0.02)}` })),
+    el('span', { className: 't' }, { ptt: 'Voice command', code: 'Lock code' }[c.kind] || 'Meeting', el('small', { textContent: `${when(minuteISO(new Date(c.start)))} · ${mmss(c.packets * 0.02)}` })),
     el('button', { textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }), el('button', { textContent: 'Share', onclick: () => share(c) }),
     el('button', { className: 'plain', textContent: open === c.id ? 'Really delete?' : 'Delete', onclick: () => delClip(c) }),
     playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null,
@@ -488,7 +563,7 @@ async function play(c) {
 }
 // iOS shares only straight from a tap, so the file is made first and offered again if that took too long.
 async function share(c) {
-  const name = `${{ ptt: 'voice', note: 'note' }[c.kind] || 'meeting'}_${minuteISO(new Date(c.start)).replace(/[-:]/g, '').replace('T', '_')}.wav`;
+  const name = `${{ ptt: 'voice', code: 'code', note: 'note' }[c.kind] || 'meeting'}_${minuteISO(new Date(c.start)).replace(/[-:]/g, '').replace('T', '_')}.wav`;
   const f = new File([(await clipWav(c.id)).blob], name, { type: 'audio/wav' });
   const go = async () => { try { await navigator.share({ files: [f] }); return true; } catch (e) { return e.name === 'AbortError'; } };
   if (navigator.canShare?.({ files: [f] })) { if (!await go()) toast('Ready to share', 'Share', go); return; }
@@ -516,10 +591,26 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => { view = 
 document.querySelectorAll('.link').forEach(b => b.onclick = () => { if (state === 'off') connect(); else { view = 'device'; render(); } });
 $('connect').onclick = () => { if (state === 'off') connect(); else { wanted = false; drop(); state = 'off'; render(); } };
 for (const b of $('pages').children) b.onclick = () => { const p = +b.dataset.p; if (p === 2 && paged() && !noted()) return toast('Update the display first, further down this page'); page = p; render(); if (paged()) command('page ' + page); };
+$('lockform').onsubmit = async e => {
+  e.preventDefault(); const c = $('code').value.trim();
+  if (!/^\d{4,8}$/.test(c)) { toast('The code is 4 to 8 digits'); return $('code').focus(); }
+  lockCode = c; save('code', c); $('code').value = ''; $('code').blur();
+  await command('lock set'); toast('The code is set. Say it digit by digit, or as a number.');
+};
+$('locknow').onclick = () => { if (!lock.on && !lockCode) return toast('Set the code on this phone first'); command(lock.on ? 'lock open' : 'lock now'); };
+$('lockoff').onclick = () => { lockCode = ''; save('code', ''); command('lock off'); };
+$('pic').onchange = () => { const f = $('pic').files[0]; if (f) choosePic(f); $('pic').value = ''; };
+$('piccut').oninput = showPic; $('picsend').onclick = sendPic;
 $('recstop').onclick = () => command('stop');
 $('meet').onclick = () => command(rec.recording?.kind === 'meeting' ? 'stop' : 'start');
 $('add').onsubmit = e => { e.preventDefault(); submit(editing?.k || 'tasks'); };
 $('noteform').onsubmit = e => { e.preventDefault(); saveNote(); };
+$('recnote').onclick = () => {
+  if (rec.recording?.kind === 'note') return command('stop');
+  if (state !== 'on') return toast('Connect the display first');
+  if (Date.now() - remoteSeen >= 6000) return toast('Switch the remote on first. It is the microphone.');
+  noteUntil = Date.now() + 5000; command('start');
+};
 $('cancelnote').onclick = () => { noteEdit = null; $('note').value = ''; render(); };
 $('addtask').onclick = e => { e.preventDefault(); submit('tasks'); };
 $('addevent').onclick = () => submit('events');

@@ -5,6 +5,13 @@ const mins = s => Date.UTC(+s.slice(0, 4), s.slice(5, 7) - 1, +s.slice(8, 10), +
 const h12 = (m, x) => { m %= 1440; const h = Math.floor(m / 60) % 12 || 12; return h + (m % 60 ? ':' + String(m % 60).padStart(2, '0') : '') + (x ? m < 720 ? 'am' : 'pm' : ''); };
 const F = { s: '12px Arial,sans-serif', b: 'bold 14px Arial,sans-serif', t: 'bold 11px Arial,sans-serif', l: 'bold 21px Arial,sans-serif' };
 
+export function lockPreview(cv, pic) {
+  const g = cv.getContext('2d'), k = cv.width / W, w = pic[2] | pic[3] << 8, h = pic[4] | pic[5] << 8, row = (w + 7) >> 3;
+  g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#e6e5dd'; g.fillRect(0, 0, W, SY); g.fillStyle = '#17181a';
+  if (pic.length > 6) { const x0 = (W - w) >> 1, y0 = (SY - h) >> 1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (pic[6 + y * row + (x >> 3)] & 128 >> (x & 7)) g.fillRect(x0 + x, y0 + y, 1.02, 1.02); return; }
+  g.fillRect(284, 120, 80, 70); g.fillRect(264, 190, 120, 90); g.fillStyle = '#e6e5dd'; g.fillRect(298, 134, 52, 56); g.fillRect(318, 218, 12, 34);
+  g.fillStyle = '#17181a'; g.font = F.l; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = 'ltr'; g.fillText('Locked', W / 2, 311);
+}
 export function preview(cv, text, strip, page = 0) {
   const g = cv.getContext('2d'), k = cv.width / W, BK = '#17181a', WH = '#e6e5dd';
   g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = 'middle';
@@ -29,12 +36,21 @@ export function preview(cv, text, strip, page = 0) {
     else if (l[0] === 'V') { const [a, b] = v.split(' '), all = a.length < 11, s = mins(a); d.ev.push({ s, all, e: b === '-' ? s + (all ? 1440 : 60) : mins(b) + (all ? 1440 : 0), t: v.slice(a.length + b.length + 2) }); } }
   let y0 = 0;
   if (d.pin) { box(0, 0, W, 28, BK); put('l', 10, 1, W - 20, 1, d.pin, WH); y0 = 30; }
+  // The preview shows the first page; the label says how many there are, as on the display.
+  const label = (title, y, hs, gap, all, one) => {
+    let n = hs.length ? 1 : 0, p = y + 37, top = 0;
+    hs.forEach((h, i) => { if ((i > top || !one) && p + h > SY - (i + 1 < all ? 19 : 2)) { n++; top = i; p = y + 37; } p += h + gap; });
+    g.font = F.l; const x = 12 + g.measureText(title).width + 16; if (n) put('b', x, y + 5, 200, 1, `page 1 / ${n}`);
+  };
+  const taskH = (t, due) => { g.font = F.b; const dw = due ? g.measureText(due).width + 14 : 0, w = W - 52 - dw; return [dw, w, lines('l', t, w, 2).length * 25]; };
+  const noteH = t => 19 + lines('l', t, W - 24, 11).length * 25;
   function tasks() {
     let y = y0 + 5, i = 0;
     put('l', 12, y, 300, 1, 'Tasks  ' + d.open); put('b', 330, y + 5, W - 342, 1, nameOf(0), BK, 1); box(12, y + 28, W - 24, 2, BK); y += 37;
+    label('Tasks  ' + d.open, y0 + 5, d.tasks.map(([t, due]) => taskH(t.replace(/^! /, ''), due)[2]), 7, d.open);
     for (let [t, due] of d.tasks) {
       const hi = t.startsWith('! '); if (hi) t = t.slice(2);
-      g.font = F.b; const dw = due ? g.measureText(due).width + 14 : 0, w = W - 52 - dw, h = lines('l', t, w, 2).length * 25;
+      const [dw, w, h] = taskH(t, due);
       if (y + h > SY - (i + 1 < d.open ? 19 : 2)) break;
       const r = rtlOf(t), bx = r ? W - 29 : 12; g.strokeStyle = BK; g.lineWidth = 2; g.strokeRect(bx + 1, y + 5, 15, 15); if (hi) box(bx + 4, y + 8, 9, 9, BK);
       put('l', r ? 12 + dw : 40, y, w, 2, t); if (due) put('b', r ? 12 : W - 12 - dw, y + 4, dw, 1, due, BK, !r); y += h + 7; i++;
@@ -46,8 +62,9 @@ export function preview(cv, text, strip, page = 0) {
   function notes() {
     let y = y0 + 5, i = 0; const n = d.notes.length;
     put('l', 12, y, 300, 1, 'Latest notes  ' + n); put('b', 330, y + 5, W - 342, 1, nameOf(0), BK, 1); box(12, y + 28, W - 24, 2, BK); y += 37;
+    label('Latest notes  ' + n, y0 + 5, d.notes.map(([, t]) => noteH(t)), 12, n, true);
     for (const [when, t] of d.notes) {
-      const h = 19 + lines('l', t, W - 24, 11).length * 25;
+      const h = noteH(t);
       if (i && y + h > SY - (i + 1 < n ? 19 : 2)) break;
       if (i) for (let x = 12; x < W - 12; x += 4) box(x, y - 6, 1, 1, BK);
       put('b', 12, y, W - 24, 1, when, BK, rtlOf(t)); put('l', 12, y + 19, W - 24, 11, t); y += h + 12; i++;
@@ -88,7 +105,7 @@ export function preview(cv, text, strip, page = 0) {
   }
   const bg = strip.rec ? BK : WH, ink = strip.rec ? WH : BK;
   box(0, SY, W, H - SY, bg); box(0, SY, W, 2, BK); put('l', 12, SY + 9, 440, 1, strip.text, ink);
-  if (!strip.rec) { if (!page || more) put('s', 384, SY + 6, 150, 1, 'KEY1: ' + ['next 3 days', 'more tasks', 'more notes'][page]);
+  if (!strip.rec && !strip.locked) { if (!page || more) put('s', 384, SY + 6, 150, 1, 'KEY1: ' + ['next 3 days', 'more tasks', 'more notes'][page]);
     put('s', 384, SY + 22, 150, 1, 'KEY2: ' + [`tasks (${d.open})`, 'notes', 'calendar'][page]); }
   put('s', 530, SY + 6, W - 542, 1, strip.remote ? 'Remote linked' : 'Remote not found', ink, 1); put('s', 530, SY + 22, W - 542, 1, strip.phone ? 'Phone linked' : 'Phone not linked', ink, 1);
 }

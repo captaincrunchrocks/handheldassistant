@@ -69,9 +69,9 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
 <section id="notes" hidden>
  <div class="head"><h1>Notes</h1><button class="pill link"></button></div>
  <form class="card" id="noteform"><label for="note">New note</label><textarea id="note" rows="3" dir="auto" style="margin-top:3px;resize:vertical"></textarea>
-  <div class="row"><button class="main" id="savenote"></button><button type="button" id="cancelnote" hidden>Cancel</button></div></form>
- <p class="dim" style="margin:10px 2px 16px">Or hold the remote's button and start with "note" or "ملاحظة". Notes are only written down: they don't become tasks and Claude can't see them.</p>
- <p class="dim warn" id="noteold" hidden style="margin:0 2px 16px">The hub on the Pi needs its update for spoken notes. Typed notes are kept on this phone until then.</p>
+  <div class="row"><button class="main" id="savenote"></button><button type="button" id="recnote"></button><button type="button" id="cancelnote" hidden>Cancel</button></div></form>
+ <p class="dim" style="margin:10px 2px 16px">Type it, or tap Record note and talk to the remote. You can also hold the remote's button and start with "note" or "ملاحظة". Notes are only written down: they don't become tasks and Claude can't see them.</p>
+ <p class="dim warn" id="noteold" hidden style="margin:0 2px 16px">The hub on the Pi needs its update for notes. They are kept on this phone until then.</p>
  <ul id="notelist"></ul>
 </section>
 
@@ -87,9 +87,17 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
  <div class="head"><h1>Device</h1><button class="pill link"></button></div>
  <div class="dev"><canvas class="eink" id="eink" width="1296" height="960" role="img" aria-label="Preview of the e-ink display"></canvas></div>
  <div class="row" id="pages" style="margin:10px 0" role="group" aria-label="Page on the display"><button data-p="0">Calendar</button><button data-p="1">Tasks</button><button data-p="2">Notes</button></div>
- <p class="dim" style="margin:8px 2px">On the display, KEY2 goes from calendar to tasks to notes, and KEY1 shows the next page of the same thing. Events before 9 am, after 9 pm or all day go above or below the hours.</p>
+ <p class="dim" style="margin:8px 2px">On the display, KEY3 locks the screen, KEY2 goes from calendar to tasks to notes, and KEY1 shows the next page of the same thing. Events before 9 am, after 9 pm or all day go above or below the hours.</p>
  <div class="card"><button class="main wide" id="connect"></button>
   <div class="kv" style="margin-top:6px"><span>Display</span><span id="s-display"></span></div><div class="kv"><span>Remote</span><span id="s-remote"></span></div></div>
+ <h2>Screen lock</h2>
+ <form class="card" id="lockform"><p id="lockstate" style="margin:0 0 8px;font-weight:600"></p>
+  <p class="dim">Hides the display after 5 minutes without use, or when you press KEY3. To open it, hold the remote's button and say the code. This page must be open and online. It knows the code, not your voice: anyone who says the right code opens it.</p>
+  <div class="row"><label style="flex-basis:100%">Code, 4 to 8 digits<input id="code" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label></div>
+  <div class="row"><button class="main" id="lockset"></button><button type="button" id="locknow"></button><button type="button" id="lockoff">Turn off</button></div>
+  <div class="row"><label style="flex-basis:100%">Picture on the lock screen<input id="pic" type="file" accept="image/*"></label></div>
+  <div id="picbox" hidden><canvas class="eink" id="picshow" width="648" height="438" role="img" aria-label="The picture as the display will show it"></canvas>
+   <label>Less black or more black<input id="piccut" type="range" min="1" max="255"></label><div class="row"><button type="button" class="main" id="picsend">Send to the display</button></div></div></form>
  <h2>Software updates</h2><div class="card" id="fw"></div>
  <h2>Hub</h2>
  <form class="card" id="hubform"><p class="dim">Optional. The hub turns speech into tasks and shares them with Claude. Without it, tasks stay on this phone. It needs an https:// address.</p>

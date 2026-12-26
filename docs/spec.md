@@ -126,8 +126,29 @@ is its own strip (links, "Listening…", "REC mm:ss"). The older lines `D <date>
 **KEY0** (marked KEY1) shows the next page of the same section, and after its last page the first
 again. It also confirms a display update. **KEY1** (marked KEY2) goes to the next section: calendar,
 tasks, notes. The phone can write `page 0` (calendar), `page 1` (tasks), `page 2` (notes) or `page`
-(ask) to ctrl; the display answers `page 0|1|2` on status. KEY2 (marked KEY3) is spare. A meeting is
+(ask) to ctrl; the display answers `page 0|1|2` on status. KEY2 (marked KEY3) locks the screen. A meeting is
 started and stopped with the remote or the app.
+
+**Screen lock.** Off until the phone sets a code. The display then locks after 5 minutes without a key or
+the remote, with KEY2 (marked KEY3), and after every restart, and shows a picture from the phone or a
+padlock. While it is locked the keys do nothing, and the phone sends hold-to-talk recordings to the hub as
+kind `code`: the hub only turns them into text, the phone compares that with its code, and then writes
+`lock open` or `lock no`. Other words said to a locked display are kept on the phone but not used as a
+command. Meetings can still be recorded. The phone page can always unlock it, for when there is no signal.
+
+| ctrl | Meaning |
+|---|---|
+| `lock set` / `lock off` | switch the lock on or off, kept through a restart |
+| `lock now` / `lock open` | lock, unlock |
+| `lock no` / `lock net` | show "Wrong code" / "No signal" |
+
+The display answers `lock <locked> <on> <has picture>` on status, and also after `page`. A picture goes to
+the screen characteristic with 4 added to each first byte: `P1`, width, height (16-bit, low byte first, at
+most 624 x 420), then rows of 1 bit per dot, 1 = black. It answers `lockpic ok` or `lockpic failed`.
+
+What it is not: the code is checked, not the voice, and anyone who hears the code can use it. Bluetooth
+writes are not authenticated and the texts are not encrypted on the board. It keeps passers-by from reading
+the screen; it does not protect against someone determined.
 
 ## 5. Audio
 

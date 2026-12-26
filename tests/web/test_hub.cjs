@@ -108,9 +108,15 @@ app.clips.start(); uvicorn.run(app.build_app(), host="127.0.0.1", port=${port}, 
     await ctx.route(hub + '/api/notes**', r => old ? r.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: {} }) : r.continue());
     await p.fill('#note', 'Early note'); await p.click('#savenote'); await p.waitForSelector('#noteold:not([hidden])'); ok(await p.locator('#notelist li', { hasText: 'Early note' }).count() === 1, 'an old hub: the note stays on the phone, with a notice');
     await p.click('nav [data-v=today]'); await add('After the note'); await wait(async () => /After the note/.test(await open()), 'a waiting note does not hold up a task');
+    said = 'The gate code changed'; const h0 = heard;
+    await p.evaluate(async () => {
+      const d = await new Promise(ok => { const r = indexedDB.open('ha', 1); r.onsuccess = () => ok(r.result); }), t = d.transaction(['clips', 'chunks'], 'readwrite'), now = Date.now();
+      t.objectStore('clips').put({ id: now, hid: 'lnote2', auto: true, kind: 'note', start: now, end: now + 5e3, packets: 250 }); t.objectStore('chunks').put({ id: now, n: 0, b: new Uint8Array(250 * 166) });
+      await new Promise(ok => t.oncomplete = ok); });
+    await p.reload(); await p.click('nav [data-v=notes]'); await wait(async () => /Waiting for the hub's update/.test(await p.textContent('#notelist')), 'a recorded note waits for the hub update'); ok(heard === h0, 'and is not made into a task');
     old = false; await p.evaluate(() => dispatchEvent(new Event('online')));
     await wait(async () => (await api('sync?since=0')).notes.some(n => n.text === 'Early note'), 'it goes to the hub once that is updated');
-    await p.click('nav [data-v=notes]'); await wait(async () => await p.locator('#notelist li').count() === 2 && await p.isHidden('#noteold'), 'all notes are there, once');
+    await p.click('nav [data-v=notes]'); await wait(async () => await p.locator('#notelist li').count() === 3 && await p.locator('#notelist p', { hasText: 'The gate code changed' }).count() === 1 && await p.isHidden('#noteold'), 'all notes are there, once');
     ok(!errs.length, 'no page errors ' + errs.join(' | '));
   } finally { await b.close(); srv.close(); py.kill(); }
 })().catch(e => { console.error(e); process.exit(1); });

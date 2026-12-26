@@ -16,7 +16,8 @@ your tasks, events, meeting notes and screen pins (SQLite), and opens two doors:
 
 ## Notes stay out of it
 
-A clip that starts with "note" or "ملاحظة" (also نوت, ملحوظة) is written down as it was said, in its own table. It goes
+A recording made with the Notes page's button, or a clip that starts with "note" or "ملاحظة" (also "add a note", نوت,
+ملحوظة), is written down as it was said, in its own table. It goes
 to the speech-to-text service but not to Claude, makes no tasks, and no connector tool can read it. Notes have their
 own page on the phone and on the display, and can be typed there too.
 

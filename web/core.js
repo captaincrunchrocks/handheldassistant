@@ -104,16 +104,53 @@ export function screenText(tasks, events, pin, now = new Date(), notes = []) {
   for (const x of notes) l.push(`S ${one(x.when)}\t${one(x.text, 500)}`);
   return l.join('\n');
 }
+// Is this what was heard: the lock's code, and no other number? Speech-to-text may write it as digits,
+// in groups, as words in English or Arabic, or in Arabic digits: "48 15", "forty eight fifteen", "٤٨١٥".
+const NUM = {}, UNITS = ['zero oh o صفر زيرو', 'one واحد', 'two اتنين اثنين إتنين اثنان', 'three تلاتة ثلاثة تلاته ثلاثه', 'four أربعة اربعة اربعه أربعه', 'five خمسة خمسه', 'six ستة سته', 'seven سبعة سبعه', 'eight تمانية ثمانية تمانيه ثمانيه تمنية', 'nine تسعة تسعه',
+  'ten عشرة عشره', 'eleven حداشر', 'twelve اتناشر إتناشر', 'thirteen تلتاشر تلاتاشر', 'fourteen أربعتاشر اربعتاشر', 'fifteen خمستاشر', 'sixteen ستاشر', 'seventeen سبعتاشر', 'eighteen تمنتاشر تمانتاشر', 'nineteen تسعتاشر'];
+UNITS.forEach((l, i) => l.split(' ').forEach(w => NUM[w] = i));
+['twenty عشرين', 'thirty تلاتين ثلاثين', 'forty أربعين اربعين', 'fifty خمسين', 'sixty ستين', 'seventy سبعين', 'eighty تمانين ثمانين', 'ninety تسعين'].forEach((l, i) => l.split(' ').forEach(w => NUM[w] = 20 + i * 10));
+export function saysCode(heard, code) {
+  const s = heard.toLowerCase().replace(/[٠-٩]/g, c => c.charCodeAt(0) - 0x660).replace(/[\u064b-\u0652]/g, ''), n = [];
+  for (let w of s.match(/\d+|[\p{L}]+/gu) || []) {
+    if (!/\d/.test(w) && !(w in NUM) && w[0] === 'و' && (w.slice(1) in NUM || /^(ألف|الف|مي)/.test(w.slice(1)))) w = w.slice(1);
+    if (/\d/.test(w)) n.push({ d: w }); else if (w in NUM) n.push({ v: NUM[w] });
+    else if (/^(thousand|ألف|الف|آلاف|الاف)$/.test(w)) n.push({ x: 1000 }); else if (/^(ألفين|الفين)$/.test(w)) n.push({ v: 2 }, { x: 1000 });
+    else if (/^(hundred|مية|ميه|مئة)$/.test(w)) n.push({ x: 100 });
+  }
+  if (n.map(t => t.d ?? t.v ?? '').join('') === code && !n.some(t => t.x)) return true;      // digit by digit, or in pairs
+  let out = '', i = 0;                                                                     // as one number, or two
+  while (i < n.length) {
+    if (n[i].d) { out += n[i++].d; continue; }
+    let sum = 0, part = 0, last = null;
+    for (; i < n.length && !n[i].d; i++) {
+      const { v, x } = n[i];
+      if (x) { part = (part || 1) * x; if (x === 1000) { sum += part; part = 0; } last = null; continue; }
+      if (last !== null && !(last >= 20 && v > 0 && v < 10 || last > 0 && last < 10 && v >= 20)) break;
+      part += v; last = v;
+    }
+    out += sum + part;
+  }
+  return out === code;
+}
+// A picture for the lock screen: "P1", width, height, then one bit per dot. See drawLock() in calendar.h.
+// `grey` is one byte per dot; dots darker than `cut` become black.
+export function packPic(grey, w, h, cut) {
+  const row = (w + 7) >> 3, o = new Uint8Array(6 + row * h);
+  o.set([80, 49, w & 255, w >> 8, h & 255, h >> 8]);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (grey[y * w + x] < cut) o[6 + y * row + (x >> 3)] |= 128 >> (x & 7);
+  return o;
+}
 // The latest notes for the display, newest first.
 export const latestNotes = (notes, count = 12) => [...notes].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, count).map(({ at, text }) => {
   const d = new Date(at);
   return { text, when: d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' ' + minuteISO(d).slice(11) };
 });
-export function screenChunks(text, size = 176) {
-  const b = new TextEncoder().encode(text), out = [];
+export function screenChunks(text, size = 176) {              // text, or the bytes of a picture
+  const pic = typeof text !== 'string', b = pic ? text : new TextEncoder().encode(text), out = [];
   for (let o = 0; o === 0 || o < b.length; o += size) {
     const part = b.subarray(o, o + size), c = new Uint8Array(part.length + 1);
-    c[0] = (o === 0 ? 1 : 0) | (o + size >= b.length ? 2 : 0);
+    c[0] = (o === 0 ? 1 : 0) | (o + size >= b.length ? 2 : 0) | (pic ? 4 : 0);
     c.set(part, 1); out.push(c);
   }
   return out;

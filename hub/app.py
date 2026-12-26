@@ -224,7 +224,7 @@ async def sync(request: Request):
     if not authed(request):
         return deny()
     since = int(request.query_params.get("since", "0"))
-    return JSONResponse(store.changed_since(since))
+    return JSONResponse({**store.changed_since(since), "codes": True})       # codes: recordings of kind "code" are understood
 
 
 @mcp.custom_route("/api/screen", methods=["GET"])
@@ -333,16 +333,24 @@ async def audio(request: Request):
                                                 q.get("ended_at", "")))
 
 
-# Speech that starts with "note" (or نوت, ملاحظة, ملحوظة) is written down as it is and never goes to Claude.
-NOTE = re.compile(r"[\s.,:;،؛!\-–—\"“]*(?:(?:take|make|new|اكتب|سجل|سجّل|خد)\s+(?:a\s+)?)?"
-                  r"(?:notes?(?:\s+to\s+self)?|نوت[ةه]?|ملاحظ[ةه]|ملحوظ[ةه])(?!\w)[\s.,:;،؛!\-–—\"”\u064b-\u0652]*", re.I)
+# Speech that starts with "note" (or نوت, ملاحظة, ملحوظة), also after a few words such as "please add a" or
+# "عايز أكتب", is written down as it is and never goes to Claude.
+_SEP = r"[\s.,:;،؛!\-–—\"“”\u064b-\u0652]"
+NOTE = re.compile(
+    _SEP + r"*(?:(?:please|can|could|you|i|want|wanna|need|would|like|to|let|me|add|take|make|save|record|write|create|down|"
+    r"this|is|it's|my|a|an|the|new|another|quick|voice|ok|okay|"
+    r"عايز|عاوز|عايزة|عاوزة|ممكن|لو|سمحت|اعمل|أعمل|اعملي|اكتب|أكتب|اكتبلي|سجل|سجّل|سجلي|سجللي|خد|خدلي|ضيف|أضيف|اضيف|أضف|اضف|دي|لي)"
+    + _SEP + r"+){0,8}(?:notes?(?:\s+to\s+self)?|نوتس?|نوت[ةه]|(?:ال)?ملاحظ(?:[ةه]|ات)|(?:ال)?ملحوظ(?:[ةه]|ات))(?!\w)"
+    r"(?:\s+جديد[ةه](?!\w))?" + _SEP + "*", re.I)
 
 
 def _ingest(text: str, kind: str, started_at: str = "", ended_at: str = "", id_: str = "") -> dict:
     """id_: the recording's id. A note gets the same one, so the phone can find its audio."""
-    note = NOTE.match(text) if kind == "ptt" else None
-    if note:
-        body = text[note.end():].strip()
+    if kind == "code":                       # said to a locked display: only the phone knows the code
+        return {"transcript": text, "reply": "", "tasks_added": [], "tasks_done": [], "events_added": [], "meeting": None}
+    start = NOTE.match(text) if kind in ("ptt", "note") else None
+    if start or kind == "note":              # kind "note": recorded with the Notes page's own button
+        body = text[start.end() if start else 0:].strip()
         if body:
             store.create("notes", {"id": id_, "text": body, "at": started_at or now_utc(), "source": "voice"})
         return {"transcript": text, "reply": "Note saved" if body else "Didn't catch the note", "note": bool(body),

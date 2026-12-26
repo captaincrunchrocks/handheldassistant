@@ -168,13 +168,19 @@ async def recordings(c):
     said_note = lambda t, i: app._ingest(t, "ptt", "2026-12-20T21:30:00.000Z", "", i)
     for i, (t, want) in enumerate({"Note: the blue box has the spare keys": "the blue box has the spare keys",
                                    "ملاحظة، المفاتيح في الدرج": "المفاتيح في الدرج", "نوت الباسورد مع كريم": "الباسورد مع كريم",
-                                   "Take a note. $5 per box": "$5 per box", "note to self, call back": "call back"}.items()):
+                                   "Take a note. $5 per box": "$5 per box", "note to self, call back": "call back",
+                                   "Please add a note: the gate code changed": "the gate code changed",
+                                   "I want to make a new note, call the lab": "call the lab",
+                                   "عايز أكتب ملاحظة جديدة: التكييف بينقط": "التكييف بينقط"}.items()):
         r = said_note(t, f"n{i}")
         check(r["note"] and app.store.get("notes", f"n{i}")["text"] == want, f"note kept as said: {want}")
     said_note("Note: said twice", "n0")
     check(app.store.get("notes", "n0")["text"] == "the blue box has the spare keys", "a repeated note is not saved again")
     check(not said_note("Note.", "n9")["note"] and app.store.get("notes", "n9") is None, "an empty note is not saved")
-    check(not any(app.NOTE.match(t) for t in ("Notebook for Sara", "Notify Karim", "Buy a note pad", "نوتيلا للبيت", "Call Karim")),
+    check(app._ingest("The gate code changed", "note", "", "", "b1")["note"] and app.store.get("notes", "b1")["text"] == "The gate code changed",
+          "a recording from the Notes page needs no \"note\" first")
+    check(not any(app.NOTE.match(t) for t in ("Notebook for Sara", "Notify Karim", "Buy a note pad", "نوتيلا للبيت", "Call Karim", "I want to call Sara about the note", "Add a task to note the prices",
+                                               "ممكن تكلم كريم على الملاحظات")),
           "other words are not notes")
     app.ex.ready = lambda: True
     await c.put("/api/clips/l3/0", headers=H, content=parts[0])
@@ -183,6 +189,16 @@ async def recordings(c):
     app.clips.step()
     r = (await c.get("/api/clips/l3", headers=H)).json()
     check((r["state"], r["kind"], r["reply"]) == ("done", "note", "Note saved"), "a spoken note says it is a note")
+    extract, app.ex.extract = app.ex.extract, None                        # a lock code never reaches Claude
+    count = len(app.store.tasks("open"))
+    await c.put("/api/clips/l4/0", headers=H, content=parts[0])
+    await c.post("/api/clips/l4", headers=H, json={"parts": 1, "kind": "code", "started_at": "2026-12-20T21:30:00.000Z"})
+    app.stt.transcribe_piece = lambda wav: "4 8 1 5"
+    app.clips.step()
+    r = (await c.get("/api/clips/l4", headers=H)).json()
+    check((r["state"], r["kind"], r["transcript"]) == ("done", "code", "4 8 1 5") and len(app.store.tasks("open")) == count, "a lock code is only turned into text")
+    app.ex.extract = extract
+    check((await c.get("/api/sync?since=0", headers=H)).json()["codes"] is True, "the phone can tell that the hub knows lock codes")
     sync = (await c.get("/api/sync?since=0", headers=H)).json()["notes"]
     check(any(n["id"] == "l3" and n["text"] == "spare keys" and n["at"].startswith("2026-12-20") for n in sync), "the phone gets it")
     await c.post("/api/notes", headers=H, json={"id": "t1", "text": "zebra"})

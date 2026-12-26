@@ -48,6 +48,9 @@ print("task pages start at", seen); f += seen != sorted(set(seen)) or len(seen) 
 f += show("notes", busy, sec=2); at, seen = NX.value, [0]
 while at: seen.append(at); f += show(f"notes{len(seen)}", busy, sec=2, at=at); at = NX.value
 print("note pages start at", seen); f += seen != sorted(set(seen)) or len(seen) < 2
+L.pages.restype = ctypes.c_char_p
+for sec, at, want in ((1, 0, 'page 1 / 2'), (2, 0, 'page 1 / 4'), (2, 3, 'page 3 / 4'), (2, 9, 'page 4 / 4')):
+  got = L.pages(busy.encode(), sec, at).decode(); print('label', got); f += got != want
 f += show("no-notes", "N 2026-12-26T15:00\nM 0", sec=2)
 f += show("quiet", f"N 2026-12-26T15:00\nV {D}6T16:00 {D}6T17:00 Supplier call\nM 1\nT اطبع خمسين كتالوج")
 f += show("empty", "N 2026-12-26T15:00\nM 0", "REC 02:10", None, 7)
@@ -58,4 +61,19 @@ for i in range(3000):                               # broken input must not cras
     for _ in range(random.randint(1, 30)): d[random.randrange(len(d))] = random.randrange(1, 256)
     L.screen(bytes(d), b"x", None, 3, random.randrange(3), random.choice([0, 3]), ctypes.byref(NX))
 print("3000 damaged messages drawn without a crash")
+# the lock screen: the padlock, a picture as the phone sends it, and damaged pictures (the padlock again)
+import struct
+def lock(name, pic, text="Hold the remote, say your code"):
+    assert L.lockScreen(pic, len(pic), text.encode()) == 0, name
+    px = bytes(L.pixels()[:648 * 480])
+    Image.frombytes("L", (648, 480), bytes(255 * v for v in px)).save(f"{out}/{name}.png")
+    return px
+L.lockScreen.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p]
+empty = lock("lock", b"")
+extra = os.environ.get("LOCK_PIC")
+pic = open(extra, "rb").read() if extra else b"P1" + struct.pack("<HH", 624, 420) + bytes([0xF0, 0x0F] * 39) * 420
+assert lock("lock-picture", pic) != empty
+for broken in (pic[:-1], pic + b"x", b"P1" + struct.pack("<HH", 625, 420) + pic[6:], b"P1" + struct.pack("<HH", 0, 0), b"XX" + pic[2:]):
+    assert lock("lock-bad", broken) == empty
+print("lock screen ok")
 sys.exit(bool(bad or n or f))

@@ -12,7 +12,8 @@
 //
 // The bottom strip shows the links and "Listening..." or "REC mm:ss". KEY0 on the EE04
 // (marked KEY1) shows the next page of the same section. KEY1 (marked KEY2), or "page 0" (calendar),
-// "page 1" (tasks) or "page 2" (notes) from the phone, changes the section.
+// "page 1" (tasks) or "page 2" (notes) from the phone, changes the section. KEY2 (marked KEY3) locks
+// the screen, and so do 5 minutes without use, once the phone has set a code. See "lock" below.
 //
 // Needs: core 3.x, board XIAO_ESP32S3_PLUS, PSRAM = OPI, Partition Scheme
 // "16M Flash (3MB APP/9.9MB FATFS)", GxEPD2 library.
@@ -24,6 +25,8 @@
 #include <BLE2902.h>
 #include <atomic>
 #include <GxEPD2_BW.h>
+#include <Preferences.h>
+#include <esp_partition.h>
 #include "calendar.h"
 
 #ifndef PANEL
@@ -47,6 +50,7 @@
 #define EPD_PWR  43
 #define KEY0     2       // marked KEY1: next page of the section, install an update
 #define KEY1     3       // marked KEY2: next section
+#define KEY2     5       // marked KEY3: lock the screen
 
 #if PANEL == 6
 GxEPD2_BW<GxEPD2_583_GDEQ0583T31, GxEPD2_583_GDEQ0583T31::HEIGHT> display(GxEPD2_583_GDEQ0583T31(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
@@ -89,7 +93,7 @@ BLECharacteristic *audioCh, *statusCh;
 volatile int pageCmd = 0;
 // Keys are read by interrupts, because loop() can be busy for seconds. A press counts only after
 // 50 ms without a change, so the contacts bouncing on release is not a second press.
-struct Key { int pin; volatile bool hit; volatile uint32_t last; } keyMore{KEY0, false, 0}, keySection{KEY1, false, 0};
+struct Key { int pin; volatile bool hit; volatile uint32_t last; } keyMore{KEY0, false, 0}, keySection{KEY1, false, 0}, keyLock{KEY2, false, 0};
 void IRAM_ATTR onKey(void *a) {
   Key *k = (Key *)a;
   uint32_t n = millis();
@@ -97,6 +101,20 @@ void IRAM_ATTR onKey(void *a) {
   k->last = n;
 }
 volatile int pendingPhoneCmd = 0;      // 1 start, 2 stop
+
+// ---------- lock ----------
+// The phone switches the lock on and checks the spoken code; the display never knows the code.
+// It keeps "on" through a restart, and then starts locked. This hides the screen from people
+// passing by. It is not protection against someone who opens the box or talks to it over Bluetooth.
+#define LOCK_MS 300000                 // not used for 5 minutes
+enum LockCmd { L_NONE, L_SET, L_OFF, L_NOW, L_OPEN, L_NO, L_NET };
+volatile int lockCmd = L_NONE;
+bool lockOn = false, locked = false, fullNext = false;
+uint32_t usedAt = 0, sayAt = 0, sayFor = 0;
+const char *say = nullptr;             // a short message in the strip, for `sayFor` ms
+uint8_t *pic = nullptr, *picIn = nullptr;
+size_t picLen = 0, picInLen = 0;
+volatile bool picNew = false;
 
 // what the screen should show
 enum Ui { UI_IDLE, UI_PTT, UI_MEETING };
@@ -205,6 +223,10 @@ class CtrlCB : public BLECharacteristicCallbacks {
     String v = c->getValue();
     if (v == "start") pendingPhoneCmd = 1;
     else if (v == "stop") pendingPhoneCmd = 2;
+    else if (v.startsWith("lock ")) {
+      static const char *CMD[] = {"", "set", "off", "now", "open", "no", "net"};
+      for (int i = 1; i <= L_NET; i++) if (v.substring(5) == CMD[i]) lockCmd = i;
+    }
     else if (v == "page") pageCmd = 9;             // asks which section is showing
     else if (v.length() == 6 && v.startsWith("page ") && v[5] >= '0' && v[5] < '0' + SECTIONS) pageCmd = v[5] - '0' + 1;
   }
@@ -215,6 +237,16 @@ class ScreenCB : public BLECharacteristicCallbacks {
     String v = c->getValue();
     if (v.length() < 1) return;
     uint8_t flag = (uint8_t)v[0];
+    if (flag & 4) {                                  // a part of the lock screen's picture
+      const uint8_t *d = c->getData();
+      size_t n = c->getLength() - 1;
+      if (picNew || !picIn) return;
+      if (flag & 1) picInLen = 0;
+      if (picInLen + n > PIC_MAX) { picInLen = PIC_MAX + 1; return; }
+      memcpy(picIn + picInLen, d + 1, n); picInLen += n;
+      if (flag & 2) picNew = true;
+      return;
+    }
     String part = v.substring(1);
     xSemaphoreTake(screenLock, portMAX_DELAY);
     if (flag & 1) screenBuf = "";
@@ -278,11 +310,36 @@ int32_t today() { return doc.now < 0 ? 0 : nowMin() / 1440; }
 // What is showing: a section, where its page starts, and where the page after it starts (drawSection()).
 int section = CALENDAR, pageAt = 0, nextAt = 0;
 
+// The picture sits at the start of the board's unused storage area, behind 8 bytes: length, checksum.
+const esp_partition_t *picPart() { return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, nullptr); }
+uint32_t picSum(const uint8_t *p, size_t n) { uint32_t h = 2166136261u; while (n--) h = (h ^ *p++) * 16777619u; return h; }
+void picLoad() {
+  const esp_partition_t *f = picPart();
+  uint32_t head[2]; int w, h;
+  if (!f || !pic || esp_partition_read(f, 0, head, 8) != ESP_OK || head[0] > PIC_MAX) return;
+  if (esp_partition_read(f, 8, pic, head[0]) == ESP_OK && picSum(pic, head[0]) == head[1] && picSize(pic, head[0], w, h)) picLen = head[0];
+}
+bool picSave() {
+  const esp_partition_t *f = picPart();
+  int w, h;
+  bool ok = picSize(picIn, picInLen, w, h);
+  if (ok) { memcpy(pic, picIn, picInLen); picLen = picInLen; }
+  uint32_t head[2] = {(uint32_t)picLen, picSum(pic, picLen)};
+  return ok && f && esp_partition_erase_range(f, 0, (PIC_MAX + 8 + 4095) / 4096 * 4096) == ESP_OK &&
+         esp_partition_write(f, 8, pic, picLen) == ESP_OK && esp_partition_write(f, 0, head, 8) == ESP_OK;
+}
+void lockSay(const char *s, uint32_t ms) { say = s; sayAt = millis(); sayFor = ms; uiDirty = true; }
+void lockTell() {
+  char b[24]; snprintf(b, sizeof(b), "lock %d %d %d", locked, lockOn, picLen > 0);
+  toPhone(b);
+}
+
 void paint(int x, int y, int w, int h, const Strip &s, bool full = false) {     // redraws one part
   if (full) display.setFullWindow(); else display.setPartialWindow(x, y, w, h);
   display.firstPage();
   do {
-    if (y < STRIP_Y) drawSection(display, doc, today(), section, pageAt, GxEPD_BLACK, GxEPD_WHITE);
+    if (y < STRIP_Y && locked) drawLock(display, pic, picLen, GxEPD_BLACK, GxEPD_WHITE);
+    else if (y < STRIP_Y) drawSection(display, doc, today(), section, pageAt, GxEPD_BLACK, GxEPD_WHITE);
     drawStrip(display, s, GxEPD_BLACK, GxEPD_WHITE);
   } while (display.nextPage());
   panelOn = true;
@@ -295,6 +352,8 @@ Strip strip() {
     snprintf(t, sizeof(t), "REC  %02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
     return {t, nullptr, nullptr, remoteUp, phoneUp, true};
   }
+  if (say && ui == UI_IDLE) return {say, nullptr, nullptr, remoteUp, phoneUp, false};
+  if (locked) return {ui == UI_PTT ? "Listening..." : "Hold the remote, say your code", nullptr, nullptr, remoteUp, phoneUp, ui == UI_PTT};
   h = hints(doc, section, pageAt, nextAt);
   return {ui == UI_PTT ? "Listening..." : "Hold the remote button to talk", nullptr, h.key1, remoteUp, phoneUp, ui == UI_PTT, h.key2};
 }
@@ -304,17 +363,25 @@ void drawUpdate(const char *a, const char *b) { paint(0, STRIP_Y, W, H - STRIP_Y
 void drawPage();
 void drawToday() {
   pageAt = 0;                                        // the list changed: start at its top again
+  if (locked) return;                                // it shows once unlocked
   drawPage();
 }
 // Partial redraws leave faint marks, so every 8th one, and each new day, is a full refresh.
 void drawPage() {
-  struct Dry { void drawPixel(int, int, int) {} void fillRect(int, int, int, int, int) {} void drawRect(int, int, int, int, int) {} void drawFastVLine(int, int, int, int) {} } dry;
+  Dry dry;
   nextAt = drawSection(dry, doc, today(), section, pageAt, 0, 1);        // the strip's hint depends on it
   static int n = 0;
-  bool full = ui == UI_IDLE && (dayShown != today() || ++n >= 8);
+  bool full = fullNext || (ui == UI_IDLE && dayShown != today()) || (ui == UI_IDLE && ++n >= 8);
+  fullNext = false;
   dayShown = today();
   if (full) n = 0;
   paint(0, 0, W, H, strip(), full);
+}
+void setLocked(bool on) {
+  if (on == locked) return;
+  locked = on; say = nullptr; usedAt = millis(); uiDirty = false;
+  fullNext = true;                                   // so nothing of what was there stays faintly visible
+  drawPage();
 }
 
 // Passes the checked image on to the remote. Blocks until the remote is done or fails.
@@ -429,10 +496,15 @@ void setup() {
   hangGuard();
   pinMode(KEY0, INPUT_PULLUP);
   pinMode(KEY1, INPUT_PULLUP);
-  for (Key *k : {&keyMore, &keySection}) attachInterruptArg(digitalPinToInterrupt(k->pin), onKey, k, CHANGE);
+  pinMode(KEY2, INPUT_PULLUP);
+  for (Key *k : {&keyMore, &keySection, &keyLock}) attachInterruptArg(digitalPinToInterrupt(k->pin), onKey, k, CHANGE);
 
   ring = (uint8_t *)ps_malloc(SLOTS * PKT);
   if (!ring) { Serial.println("FAIL: no PSRAM (enable OPI PSRAM)"); while (1) delay(1000); }
+  pic = (uint8_t *)ps_malloc(PIC_MAX); picIn = (uint8_t *)ps_malloc(PIC_MAX);
+  picLoad();
+  { Preferences p; if (p.begin("ha", true)) { lockOn = p.getBool("lock", false); p.end(); } }
+  locked = lockOn;
   statusQ = xQueueCreate(16, sizeof(Line));
   rOtaQ = xQueueCreate(8, sizeof(Line));
   screenLock = xSemaphoreCreateMutex();
@@ -489,6 +561,8 @@ void loop() {
   Line l;
   while (xQueueReceive(statusQ, &l, 0) == pdTRUE) {
     toPhone(l.s);
+    if (!strncmp(l.s, "start", 5)) say = nullptr;
+    if (!strncmp(l.s, "stop", 4) && locked && ui == UI_PTT) lockSay(phoneUp ? "Checking the code..." : "Open the page on the phone", 60000);
     if (!strncmp(l.s, "start mode=ptt", 14)) { ui = UI_PTT; uiSince = millis(); uiDirty = true; }
     else if (!strncmp(l.s, "start mode=meeting", 18)) { ui = UI_MEETING; uiSince = millis(); uiDirty = true; }
     else if (!strncmp(l.s, "stop", 4)) { ui = UI_IDLE; uiDirty = true; }
@@ -531,12 +605,14 @@ void loop() {
     String rest = in.substring(at < 0 ? in.length() : at);
     doc = parse(in.c_str());
     clockAt = esp_timer_get_time();
-    if (rest != shown || dayShown != today()) { shown = rest; drawToday(); }
+    if (rest != shown || (!locked && dayShown != today())) { shown = rest; drawToday(); }
     Serial.printf("Screen updated (%u bytes, %u events, %u tasks, %u notes)\n", in.length(), (unsigned)doc.ev.size(), (unsigned)doc.tasks.size(), (unsigned)doc.notes.size());
-  } else if (doc.now >= 0 && ui == UI_IDLE && dayShown != today()) drawToday();
+  } else if (doc.now >= 0 && ui == UI_IDLE && !locked && dayShown != today()) drawToday();
 
   // 5c. KEY1: next page of the section, then its first again. KEY2 or the phone: another section.
   int pc = pageCmd; pageCmd = 0;
+  if (keyMore.hit || keySection.hit || (pc && pc <= SECTIONS)) usedAt = millis();
+  if (locked) { keyMore.hit = keySection.hit = false; if (pc) pc = 9; }
   if (keyMore.hit || keySection.hit || pc) {
     int sec = section, at = pageAt;
     if (keySection.hit) { sec = (sec + 1) % SECTIONS; at = 0; }
@@ -546,9 +622,32 @@ void loop() {
     if (sec != section || at != pageAt) { section = sec; pageAt = at; uiDirty = false; drawPage(); }
     char p[8]; snprintf(p, sizeof(p), "page %d", section);
     toPhone(p);
+    if (pc == 9) lockTell();                         // the phone has just connected
   }
 
-  // 5d. a panel left powered between refreshes wears out sooner
+  // 5d. lock: KEY3, the phone, or 5 minutes without a key or the remote
+  int lc = lockCmd; lockCmd = L_NONE;
+  bool key3 = keyLock.hit; keyLock.hit = false;
+  if (ui != UI_IDLE) usedAt = millis();
+  if (lc == L_SET || lc == L_OFF) {
+    lockOn = lc == L_SET;
+    Preferences p; if (p.begin("ha", false)) { p.putBool("lock", lockOn); p.end(); }
+    usedAt = millis();
+  }
+  if (key3 && !lockOn) lockSay("Set a lock code on the phone", 5000);
+  if (lc == L_NO && locked) lockSay("Wrong code. Try again.", 8000);
+  if (lc == L_NET && locked) lockSay("No signal. Use the phone.", 8000);
+  if (lc == L_OPEN || lc == L_OFF) setLocked(false);
+  else if (lockOn && (key3 || lc == L_NOW || (ui == UI_IDLE && millis() - usedAt >= LOCK_MS))) { if (!locked) { setLocked(true); lc = L_NOW; } }
+  if (picNew) {
+    bool ok = picSave(); picNew = false;
+    toPhone(ok ? "lockpic ok" : "lockpic failed");
+    if (locked) drawPage();
+  }
+  if (lc) lockTell();
+  if (say && ui == UI_IDLE && millis() - sayAt >= sayFor) { say = nullptr; uiDirty = true; }
+
+  // 5e. a panel left powered between refreshes wears out sooner
   static uint32_t quiet = 0;
   if (ui != UI_IDLE || uiDirty || screenDirty || !panelOn) quiet = millis();
   else if (millis() - quiet > 3000) { display.powerOff(); panelOn = false; }

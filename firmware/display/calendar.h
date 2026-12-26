@@ -109,11 +109,12 @@ int drawPin(D &g, const Doc &doc, uint16_t BK, uint16_t WH) {
 
 // Draws tasks from number `from` on. Returns the first one that didn't fit, or 0 when all are shown.
 template <class D>
-int drawTasks(D &g, const Doc &doc, int32_t today, int from, uint16_t BK, uint16_t WH) {
+int drawTasks(D &g, const Doc &doc, int32_t today, int from, const char *pages, uint16_t BK, uint16_t WH) {
   int y = drawPin(g, doc, BK, WH) + 5, n = doc.tasks.size(), open = std::max(doc.open, n), i = from;
   char b[48];
   snprintf(b, sizeof(b), "Tasks  %d", open);
   drawText(g, F_BIG, 12, y, 300, 1, b, BK);
+  drawText(g, F_BODY, 12 + widthOf(F_BIG, b) + 16, y + 5, 200, 1, pages, BK);
   if (doc.now >= 0) drawText(g, F_BODY, 330, y + 5, W - 342, 1, dayName(today).c_str(), BK, 1);
   y += 28;
   g.fillRect(12, y, W - 24, 2, BK);
@@ -142,11 +143,12 @@ int drawTasks(D &g, const Doc &doc, int32_t today, int from, uint16_t BK, uint16
 
 // Draws notes from number `from` on, newest first. Returns the first one that didn't fit, or 0.
 template <class D>
-int drawNotes(D &g, const Doc &doc, int32_t today, int from, uint16_t BK, uint16_t WH) {
+int drawNotes(D &g, const Doc &doc, int32_t today, int from, const char *pages, uint16_t BK, uint16_t WH) {
   int y = drawPin(g, doc, BK, WH) + 5, n = doc.notes.size(), i = from;
   char b[48];
   snprintf(b, sizeof(b), "Latest notes  %d", n);
   drawText(g, F_BIG, 12, y, 300, 1, b, BK);
+  drawText(g, F_BODY, 12 + widthOf(F_BIG, b) + 16, y + 5, 200, 1, pages, BK);
   if (doc.now >= 0) drawText(g, F_BODY, 330, y + 5, W - 342, 1, dayName(today).c_str(), BK, 1);
   y += 28;
   g.fillRect(12, y, W - 24, 2, BK);
@@ -293,12 +295,55 @@ void drawStrip(D &g, const Strip &s, uint16_t BK, uint16_t WH) {
 // One page of a section: `at` is where it starts (days ahead, or the first task or note).
 // Returns where the section's next page starts, 0 when this was its last one.
 enum { CALENDAR, TASKS, NOTES, SECTIONS };
+struct Dry {                                       // draws nothing: only measures what fits
+  void drawPixel(int, int, int) {}
+  void fillRect(int, int, int, int, int) {}
+  void drawRect(int, int, int, int, int) {}
+  void drawFastVLine(int, int, int, int) {}
+};
+// "page 2 / 3" for the task and note pages; empty when there is nothing to show.
+inline std::string pageLabel(const Doc &doc, int sec, int at) {
+  if (sec == TASKS ? doc.tasks.empty() : doc.notes.empty()) return "";
+  Dry dry;
+  int page = 1, n = 0, p = 0;
+  do {
+    n++;
+    if (p <= at) page = n;
+    p = sec == TASKS ? drawTasks(dry, doc, 0, p, "", 0, 1) : drawNotes(dry, doc, 0, p, "", 0, 1);
+  } while (p);
+  char b[32];
+  snprintf(b, sizeof(b), "page %d / %d", page, n);
+  return b;
+}
 template <class D>
 int drawSection(D &g, const Doc &doc, int32_t today, int sec, int at, uint16_t BK, uint16_t WH) {
-  if (sec == TASKS) return drawTasks(g, doc, today, at, BK, WH);
-  if (sec == NOTES) return drawNotes(g, doc, today, at, BK, WH);
+  if (sec == TASKS) return drawTasks(g, doc, today, at, pageLabel(doc, sec, at).c_str(), BK, WH);
+  if (sec == NOTES) return drawNotes(g, doc, today, at, pageLabel(doc, sec, at).c_str(), BK, WH);
   drawCalendar(g, doc, today, at, BK, WH);
   return doc.now >= 0 && !at ? 3 : 0;              // the phone sends a week: six days fill two pages
+}
+// The lock screen: the picture the phone sent, or a padlock. A picture is "P1", width and height
+// (16-bit, low byte first), then its rows from the top, 8 dots per byte, 1 = black.
+const int PIC_W = 624, PIC_H = 420, PIC_MAX = 6 + PIC_W / 8 * PIC_H;
+inline bool picSize(const uint8_t *p, size_t n, int &w, int &h) {
+  if (!p || n < 6 || p[0] != 'P' || p[1] != '1') return false;
+  w = p[2] | p[3] << 8; h = p[4] | p[5] << 8;
+  return w > 0 && h > 0 && w <= PIC_W && h <= PIC_H && n == 6 + (size_t)((w + 7) / 8) * h;
+}
+template <class D>
+void drawLock(D &g, const uint8_t *pic, size_t n, uint16_t BK, uint16_t WH) {
+  int w, h;
+  g.fillRect(0, 0, W, STRIP_Y, WH);
+  if (picSize(pic, n, w, h)) {
+    const int x0 = (W - w) / 2, y0 = (STRIP_Y - h) / 2, row = (w + 7) / 8;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+      if (pic[6 + y * row + x / 8] & (0x80 >> (x & 7))) g.drawPixel(x0 + x, y0 + y, BK);
+    return;
+  }
+  const int x = W / 2 - 60, y = 190;
+  g.fillRect(x + 20, y - 70, 80, 70, BK); g.fillRect(x + 34, y - 56, 52, 56, WH);
+  g.fillRect(x, y, 120, 90, BK); g.fillRect(x + 54, y + 28, 12, 34, WH);
+  drawText(g, F_BIG, W / 2 - widthOf(F_BIG, "Locked") / 2, y + 108, 200, 1, "Locked", BK);
 }
 struct Hints { char key1[32], key2[32]; };
 inline Hints hints(const Doc &doc, int sec, int at, int next) {
