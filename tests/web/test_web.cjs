@@ -19,13 +19,13 @@ const ok = (c, w) => { console.log((c ? 'ok   ' : 'FAIL ') + w); if (!c) process
 
 // Behaves like Bluefy: no writeValueWithResponse / WithoutResponse, and no overlapping writes.
 function fake() {
-  const id = n => `7a1e0${n}-4d2b-4c1e-9b8a-6a5f00c0ffee`, T = window.T = { screens: [], cmds: [], ota: null, overlap: false, drops: 0 };
+  const id = n => `7a1e0${n}-4d2b-4c1e-9b8a-6a5f00c0ffee`, T = window.T = { screens: [], cmds: [], ota: null, overlap: false, drops: 0, ver: '0.4.1' };
   let busy = false, on = false;
   const mk = (n, w) => { const c = new EventTarget(); c.notifying = false;
     c.startNotifications = async () => { c.notifying = true; };
     c.writeValue = async b => { if (busy) T.overlap = true; busy = true; await new Promise(r => setTimeout(r, 0)); busy = false; w?.(new Uint8Array(b)); };
     c.say = b => { if (!c.notifying || !on) return; c.value = new DataView(typeof b === 'string' ? new TextEncoder().encode(b).buffer : new Uint8Array(b).buffer); c.dispatchEvent(new Event('characteristicvaluechanged')); };
-    c.readValue = async () => new DataView(new TextEncoder().encode('display-p5 0.4.1;remote 0.4.1').buffer);
+    c.readValue = async () => new DataView(new TextEncoder().encode('display-p5 ' + T.ver + ';remote 0.4.1').buffer);
     return c; };
   let buf = [];
   const C = { [id('002')]: mk(), [id('003')]: mk(), [id('004')]: mk('', b => T.cmds.push(new TextDecoder().decode(b))),
@@ -38,7 +38,7 @@ function fake() {
     if (off !== o.got.length) return oc.say('ack ' + o.got.length);
     o.got.push(...b.slice(4));
     if (o.got.length % 1024 < 240 || o.got.length === o.size) oc.say('ack ' + o.got.length);
-    if (o.got.length === o.size) { oc.say('press display'); setTimeout(() => { oc.say('flashing'); oc.say('done'); }, 700); } });
+    if (o.got.length === o.size) { oc.say('press display'); setTimeout(() => { oc.say('flashing'); oc.say('done'); T.ver = '9.9.9'; gatt.disconnect(); }, 700); } });
   T.audio = C[id('002')]; T.status = C[id('003')];
   const dev = new EventTarget();
   const gatt = { connect: async () => { on = true; return gatt; }, disconnect() { if (!on) return; on = false; T.drops++; Object.values(C).forEach(c => c.notifying = false); dev.dispatchEvent(new Event('gattserverdisconnected')); },
@@ -54,12 +54,12 @@ function fake() {
   const p = global.pg = await ctx.newPage(); global.errs = errs; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await p.addInitScript(fake); await p.goto(url);
   const shot = n => shots && p.screenshot({ path: `${shots}/${n}.png` });
-  const add = async (t, d, c, ev) => { await p.fill('#title', t); await p.fill('#day', d || ''); await p.fill('#clock', c || ''); await p.click(ev ? '#addevent' : '#addtask'); };
+  const add = async (t, d, c, ev) => { await p.fill('#title', t); await p.fill('#day', d || ''); await p.fill('#clock', c || ''); await p.fill('#until', ev ? '11:30' : ''); await p.click(ev ? '#addevent' : '#addtask'); };
   const now = new Date(), tm = new Date(+now + 864e5), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   await add('Send the price list', iso(tm)); await add('اطبع خمسين كتالوج'); await add('<b>Call Karim</b>'); await add('Supplier call', iso(tm), '10:30', true);
   await p.click('#today .link'); await p.waitForFunction(() => T.screens.length);
   let s = await p.evaluate(() => T.screens.at(-1));
-  ok(/^D \w{3} \d\d \w{3}\n/.test(s) && s.includes('E 10:30  Supplier call') && s.includes('T <b>Call Karim</b>'), 'screen text sent: ' + JSON.stringify(s));
+  ok(/^N \d{4}-\d\d-\d\dT\d\d:\d\d\n/.test(s) && s.includes(`V ${iso(tm)}T10:30 ${iso(tm)}T11:30 Supplier call`) && s.includes('M 3\n') && s.includes('T <b>Call Karim</b>'), 'screen text sent: ' + JSON.stringify(s));
   ok(await p.locator('#tasks b').count() === 0, 'typed text is never markup');
   await p.waitForTimeout(300); await shot('today');
   const n = await p.evaluate(() => T.screens.length);
@@ -92,7 +92,7 @@ function fake() {
 
   await p.click('nav [data-v=device]'); await p.waitForSelector('text=Update to 9.9.9'); await p.waitForTimeout(200); await shot('device');
   await p.click('#fw .kv:has-text("Display") button'); await p.waitForSelector('text=Press KEY1', { timeout: 30000 }); await shot('update');
-  await p.waitForSelector('text=Installed 9.9.9');
+  await p.waitForSelector('text=Update finished. 9.9.9', { timeout: 50000 }); ok(await p.isVisible('text=Reinstall'), 'reconnects after the update, checks the version, offers Reinstall'); await shot('updated');
   ok(Buffer.from(await p.evaluate(() => T.ota.got)).equals(img) && await p.evaluate(() => T.ota.lost) === 2, 'update image arrives whole after two lost packets');
   ok(!await p.evaluate(() => T.overlap), 'writes never overlap');
   for (const w of [320, 390, 760]) { await p.setViewportSize({ width: w, height: 800 }); for (const v of ['today', 'recordings', 'device']) { await p.click(`nav [data-v=${v}]`); if (await p.evaluate(() => document.querySelector('main').scrollWidth > document.querySelector('main').clientWidth)) ok(false, `sideways scroll in ${v} at ${w}`); } }

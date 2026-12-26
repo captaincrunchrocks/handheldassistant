@@ -5,13 +5,13 @@
 // buffered in PSRAM, so a phone that drops out loses nothing for up to ~8 min.
 // The phone side uses the same service as T9, so tools/meeting_recv.py works as-is.
 //
-// Today screen: the phone (or tools/screen_push.py on the Pi) writes the screen text
-// to SCREEN_UUID in chunks. First byte of each write: 1 = first chunk, 0 = more,
-// 2 = last chunk (3 = first and last). Text lines: "D <date>", "E <time> <title>",
-// "T <title>", "P <pinned note>". Latin text only for now (Arabic needs other fonts).
+// Screen: three days from 9 am to 9 pm and the task list (calendar.h), in Latin or Arabic
+// (text.h). The phone writes the text to SCREEN_UUID in chunks. First byte of each write:
+// 1 = first chunk, 0 = more, 2 = last chunk (3 = first and last). The lines are listed at
+// parse() in calendar.h. The phone sends a week, so the display moves on by itself at midnight.
 //
-// Screen: a status line shows Remote / Phone link state and "Listening..." or
-// "REC mm:ss". KEY0 on the EE04 starts / stops a meeting through the remote.
+// The bottom strip shows the links and "Listening..." or "REC mm:ss". KEY0 on the EE04
+// (marked KEY1) starts / stops a meeting through the remote.
 //
 // Needs: core 3.x, board XIAO_ESP32S3_PLUS, PSRAM = OPI, Partition Scheme
 // "16M Flash (3MB APP/9.9MB FATFS)", GxEPD2 library.
@@ -23,8 +23,7 @@
 #include <BLE2902.h>
 #include <atomic>
 #include <GxEPD2_BW.h>
-#include <Fonts/FreeSansBold18pt7b.h>
-#include <Fonts/FreeSans12pt7b.h>
+#include "calendar.h"
 
 #ifndef PANEL
 #define PANEL 5
@@ -205,7 +204,7 @@ class ScreenCB : public BLECharacteristicCallbacks {
     String part = v.substring(1);
     xSemaphoreTake(screenLock, portMAX_DELAY);
     if (flag & 1) screenBuf = "";
-    if (screenBuf.length() < 4000) screenBuf += part;
+    if (screenBuf.length() < 12000) screenBuf += part;
     if (flag & 2) { screenText = screenBuf; screenDirty = true; }
     xSemaphoreGive(screenLock);
   }
@@ -254,90 +253,41 @@ void toPhone(const char *s) {
 }
 
 // ---------- screen ----------
-String ascii(const String &in) {               // GFX fonts are Latin-only: show '?' for the rest
-  String out;
-  for (size_t i = 0; i < in.length(); i++) {
-    uint8_t c = in[i];
-    if (c < 0x80) out += (char)c;
-    else if ((c & 0xC0) == 0xC0) out += '?';   // one '?' per UTF-8 character
-  }
-  return out;
-}
+Doc doc;
+int64_t clockAt = 0;                                  // esp_timer time when doc.now was right
+int32_t dayShown = -1;
+bool panelOn = false;
 
-void drawToday(const String &doc) {            // top 400 px: date, events, tasks, pin
-  display.setPartialWindow(0, 0, display.width(), 400);
+int32_t nowMin() { return doc.now < 0 ? -1 : doc.now + (int32_t)((esp_timer_get_time() - clockAt) / 60000000); }
+int32_t today() { return doc.now < 0 ? 0 : nowMin() / 1440; }
+
+void paint(int x, int y, int w, int h, const Strip &s) {     // redraws one part of the screen
+  if (h == H) display.setFullWindow(); else display.setPartialWindow(x, y, w, h);
   display.firstPage();
   do {
-    display.fillScreen(GxEPD_WHITE);
-    int y = 44;
-    int from = 0;
-    while (from < (int)doc.length() && y < 392) {
-      int nl = doc.indexOf('\n', from);
-      if (nl < 0) nl = doc.length();
-      String line = ascii(doc.substring(from, nl));
-      from = nl + 1;
-      if (line.length() < 2) continue;
-      char k = line[0];
-      String t = line.substring(2);
-      if (k == 'D') {
-        display.setFont(&FreeSansBold18pt7b); display.setCursor(16, y); display.print(t); y += 40;
-      } else if (k == 'P') {
-        display.setFont(&FreeSans12pt7b);
-        display.drawRect(12, y - 22, display.width() - 24, 34, GxEPD_BLACK);
-        display.setCursor(22, y + 2); display.print(t.substring(0, 52)); y += 44;
-      } else if (k == 'E') {
-        display.setFont(&FreeSans12pt7b); display.setCursor(16, y); display.print(t.substring(0, 50)); y += 32;
-      } else if (k == 'T') {
-        display.setFont(&FreeSans12pt7b);
-        display.drawRect(18, y - 16, 16, 16, GxEPD_BLACK);
-        display.setCursor(44, y); display.print(t.substring(0, 48)); y += 32;
-      }
-    }
+    if (y < STRIP_Y) drawCalendar(display, doc, today(), GxEPD_BLACK, GxEPD_WHITE);
+    drawStrip(display, s, GxEPD_BLACK, GxEPD_WHITE);
   } while (display.nextPage());
+  panelOn = true;
 }
-
-void drawStatus() {
-  const int y0 = 400, h = 80;                         // bottom strip of the 648x480 panel
-  display.setPartialWindow(0, y0, display.width(), h);
-  display.firstPage();
-  do {
-    display.fillScreen(GxEPD_WHITE);
-    display.drawFastHLine(0, y0, display.width(), GxEPD_BLACK);
-    display.setFont(&FreeSans12pt7b);
-    display.setCursor(12, y0 + 30);
-    display.printf("Remote: %s    Phone: %s", remoteUp ? "linked" : "searching", phoneUp ? "linked" : "-");
-    display.setFont(&FreeSansBold18pt7b);
-    display.setCursor(12, y0 + 68);
-    if (ui == UI_PTT) display.print("Listening...");
-    else if (ui == UI_MEETING) {
-      uint32_t s = (millis() - uiSince) / 1000;
-      display.printf("REC  %02u:%02u", s / 60, s % 60);
-      display.fillCircle(display.width() - 40, y0 + 56, 14, GxEPD_BLACK);
-    } else display.print("Hold the remote button to talk");
-  } while (display.nextPage());
-}
-
-void drawTimer() {                                    // just the "REC mm:ss" text, not the whole strip
-  display.setPartialWindow(0, 438, 240, 40);
-  display.firstPage();
-  do {
-    display.fillScreen(GxEPD_WHITE);
-    display.setFont(&FreeSansBold18pt7b);
-    display.setCursor(12, 468);
+Strip strip() {
+  static char t[24];
+  if (ui == UI_MEETING) {
     uint32_t s = (millis() - uiSince) / 1000;
-    display.printf("REC  %02u:%02u", s / 60, s % 60);
-  } while (display.nextPage());
+    snprintf(t, sizeof(t), "REC  %02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+    return {t, nullptr, remoteUp, phoneUp, true};
+  }
+  return {ui == UI_PTT ? "Listening..." : "Hold the remote button to talk", nullptr, remoteUp, phoneUp, ui == UI_PTT};
 }
-
-void drawUpdate(const char *a, const char *b) {       // bottom strip during an update
-  display.setPartialWindow(0, 400, display.width(), 80);
-  display.firstPage();
-  do {
-    display.fillScreen(GxEPD_WHITE);
-    display.drawFastHLine(0, 400, display.width(), GxEPD_BLACK);
-    display.setFont(&FreeSansBold18pt7b); display.setCursor(12, 434); display.print(a);
-    display.setFont(&FreeSans12pt7b); display.setCursor(12, 466); display.print(b);
-  } while (display.nextPage());
+void drawStatus() { paint(0, STRIP_Y, W, H - STRIP_Y, strip()); }
+void drawTimer() { paint(0, STRIP_Y, 240, H - STRIP_Y, strip()); }     // just "REC mm:ss"
+void drawUpdate(const char *a, const char *b) { paint(0, STRIP_Y, W, H - STRIP_Y, {a, b, remoteUp, phoneUp, false}); }
+// Partial redraws leave faint marks, so every 8th one, and each new day, is a full refresh.
+void drawToday() {
+  static int n = 0;
+  bool full = ui == UI_IDLE && (dayShown != today() || ++n >= 8);
+  dayShown = today();
+  if (full) { n = 0; paint(0, 0, W, H, strip()); } else paint(0, 0, W, STRIP_Y, strip());
 }
 
 // Passes the checked image on to the remote. Blocks until the remote is done or fails.
@@ -375,10 +325,12 @@ const char *otaRelay() {
       else if (!strcmp(l.s, "done")) return nullptr;
     }
     if (pressed) {
+      feedLoopWDT();
       if (millis() - moved > OTA_PRESS_MS + 30000) return "remote timed out";
       delay(20);
       continue;
     }
+    feedLoopWDT();
     if (millis() - moved > OTA_IDLE_MS) return "remote timed out";
     if (started && millis() - rewound > 1000 && sent > acked) { sent = acked; rewound = millis(); }
     if (started && sent < ota.cmd.size && sent - acked < WINDOW) {
@@ -394,7 +346,7 @@ const char *otaRelay() {
 
 // Returns true while an update owns the device.
 bool otaLoop() {
-  otaMarkGood();
+  otaMarkGood(phoneUp, ui == UI_IDLE);
   if (infoDirty) {
     infoDirty = false;
     String v = String(FW_NAME " " FW_VERSION) + (remoteInfo[0] ? String(";") + remoteInfo : String());
@@ -447,6 +399,7 @@ void setup() {
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);
+  hangGuard();
   pinMode(KEY0, INPUT_PULLUP);
 
   ring = (uint8_t *)ps_malloc(SLOTS * PKT);
@@ -459,18 +412,7 @@ void setup() {
   SPI.begin(EPD_SCK, -1, EPD_MOSI, EPD_CS);
   display.init(115200, true, 2, false);
   display.setRotation(0);
-  display.setTextColor(GxEPD_BLACK);
-  display.setFullWindow();
-  display.firstPage();
-  do {
-    display.fillScreen(GxEPD_WHITE);
-    display.setFont(&FreeSansBold18pt7b);
-    display.setCursor(20, 60);
-    display.print("Handheld assistant");
-    display.setFont(&FreeSans12pt7b);
-    display.setCursor(20, 110);
-    display.print("Firmware " FW_VERSION ". Waiting for the phone.");
-  } while (display.nextPage());
+  paint(0, 0, W, H, {"Desk assistant " FW_VERSION, "Waiting for the phone. Open the page in Bluefy.", false, false, false});
 
   BLEDevice::init("HA-Meeting");
   BLEDevice::setMTU(247);
@@ -556,14 +498,24 @@ void loop() {
     drawTimer();
   }
 
-  // 5b. Today screen from the phone / Pi
+  // 5b. calendar and tasks from the phone; a new day redraws by itself
   if (screenDirty) {
+    static String shown;
     xSemaphoreTake(screenLock, portMAX_DELAY);
-    String doc = screenText; screenDirty = false;
+    String in = screenText; screenDirty = false;
     xSemaphoreGive(screenLock);
-    drawToday(doc);
-    Serial.printf("Today screen updated (%u bytes)\n", doc.length());
-  }
+    int at = in.startsWith("N ") ? in.indexOf('\n') : 0;      // the time alone changing needs no redraw
+    String rest = in.substring(at < 0 ? in.length() : at);
+    doc = parse(in.c_str());
+    clockAt = esp_timer_get_time();
+    if (rest != shown || dayShown != today()) { shown = rest; drawToday(); }
+    Serial.printf("Screen updated (%u bytes, %u events, %u tasks)\n", in.length(), (unsigned)doc.ev.size(), (unsigned)doc.tasks.size());
+  } else if (doc.now >= 0 && ui == UI_IDLE && dayShown != today()) drawToday();
+
+  // 5c. a panel left powered between refreshes wears out sooner
+  static uint32_t quiet = 0;
+  if (ui != UI_IDLE || uiDirty || screenDirty || !panelOn) quiet = millis();
+  else if (millis() - quiet > 3000) { display.powerOff(); panelOn = false; }
 
   // 6. relay status every 5 s (Serial only, so it doesn't clutter the phone log)
   static uint32_t lastStat = 0;

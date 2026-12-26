@@ -12,7 +12,7 @@ read the same data in a chat through a connector, and pin things to the screen.
 
 ![display and remote, black PLA renders](enclosure/previews/hero.png)
 
-**Status: v0.4.**
+**Status: v0.5.** Final install, then no PC: [docs/off-bench.md](docs/off-bench.md).
 - **Display:** bench Stages 1–4 have passed on the EE04.
 - **Remote:** bench Stages 11–13 have passed.
 - **Hub:** runs offline tests; real extraction is the next step (Stage 15).
@@ -48,7 +48,8 @@ and the hub token are stored only in Bluefy on that phone, so clearing Bluefy's 
 Without a hub there is no speech-to-text. A hub needs an https:// address, and
 `HUB_WEB_ORIGIN` if the page moves to another address.
 
-Test it with `node tests/web/test_web.cjs` (needs Playwright).
+Test it with `node tests/web/test_web.cjs` (needs Playwright), and the display's drawing with
+`python3 tests/screen/test_screen.py`.
 
 ## Hardware
 

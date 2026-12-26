@@ -86,22 +86,16 @@ export const minuteISO = (d = new Date()) => `${dayISO(d)}T${p2(d.getHours())}:$
 export const sortTasks = l => l.filter(t => !t.done).sort((a, b) =>
   (b.priority === 2) - (a.priority === 2) || (a.due || '~').localeCompare(b.due || '~'));
 
-// The same document as the hub's /api/screen, made here when there is no hub.
-export function screenDoc(tasks, events, pin, now = new Date()) {
-  const to = new Date(now); to.setDate(to.getDate() + 2);
-  const from = minuteISO(now), today = dayISO(now), end = dayISO(to), open = sortTasks(tasks);
-  return {
-    date: now.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }).replace(',', ''),
-    events: events.filter(e => (e.start.length > 10 ? e.start >= from : e.start >= today) && e.start.slice(0, 10) <= end)
-      .sort((a, b) => a.start.localeCompare(b.start)).slice(0, 4),
-    tasks: open.slice(0, 6), tasks_open: open.length, pin: pin ? { text: pin } : null };
-}
-export function screenText(d) {
-  const one = s => String(s).replace(/\s+/g, ' ').trim(), l = ['D ' + one(d.date)];
-  if (d.pin) l.push('P ' + one(d.pin.text));
-  for (const e of d.events) l.push(`E ${e.start.length > 10 ? e.start.slice(11, 16) : e.start.slice(5)}  ${one(e.title)}`);
-  for (const t of d.tasks) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}`);
-  if (d.tasks_open > d.tasks.length) l.push(`T ... and ${d.tasks_open - d.tasks.length} more`);
+// What the display draws (firmware/display/calendar.h, parse()). A week of events, so it can
+// go on by itself when the phone is away. The first line is the clock.
+export function screenText(tasks, events, pin, now = new Date()) {
+  const one = s => [...String(s).replace(/\s+/g, ' ').trim()].slice(0, 90).join(''), to = new Date(now); to.setDate(to.getDate() + 6);
+  const from = dayISO(now), end = dayISO(to), open = sortTasks(tasks), l = ['N ' + minuteISO(now)];
+  if (pin) l.push('P ' + one(pin));
+  for (const e of events.filter(e => e.start.slice(0, 10) <= end && (e.end || e.start).slice(0, 10) >= from).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 60))
+    l.push(`V ${e.start.slice(0, 16)} ${(e.end || '-').slice(0, 16)} ${one(e.title)}`);
+  l.push('M ' + open.length);
+  for (const t of open.slice(0, 16)) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}`);
   return l.join('\n');
 }
 export function screenChunks(text, size = 176) {

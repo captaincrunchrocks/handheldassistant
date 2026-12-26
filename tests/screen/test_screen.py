@@ -1,0 +1,50 @@
+"""Runs the display's own drawing code on a PC: python3 tests/screen/test_screen.py [out-dir]
+Needs: pip install python-bidi arabic-reshaper pillow. Writes PNGs of what the panel should show."""
+import ctypes, os, random, subprocess, sys, tempfile
+import arabic_reshaper
+from bidi.algorithm import get_display
+from PIL import Image
+here = os.path.dirname(os.path.abspath(__file__)); out = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()
+so = os.path.join(tempfile.mkdtemp(), "s.so")
+subprocess.check_call(["g++", "-std=c++17", "-Wall", "-Wextra", "-fsanitize=undefined", "-fno-sanitize-recover", "-shared", "-fPIC", os.path.join(here, "shim.cpp"), "-o", so])
+L = ctypes.CDLL(so); L.pixels.restype = ctypes.POINTER(ctypes.c_uint8)
+R = arabic_reshaper.ArabicReshaper({"delete_harakat": True, "support_ligatures": True, "ARABIC LIGATURE ALLAH": False,
+  **{k: False for k in ("ARABIC LIGATURE LAM WITH MEEM INITIAL FORM",)}})
+def ours(s):
+    b = (ctypes.c_uint16 * 500)(); n = L.line(s.encode(), b); return "".join(map(chr, b[:n]))
+def ref(s):
+    return get_display(R.reshape(s))
+cases = ["اطبع خمسين كتالوج", "مقابلة مع Ahmed الساعة 10:30", "Call أحمد about الفاتورة", "لا إله الأول الآن الإدارة لأ", "دفع 1,500 جنيه (نهائي)",
+  "ابعت PDF v2 للمورد", "Meeting (اجتماع) at 4", "٢٥ كرتونة", "خصم 15% على iPhone 15", "شيء مسؤول بيئة", "پيتزا ڤيلا چاكيت", "مُدَرِّسٌ", "Send 50 to كريم", "3 قطع", "اتصل بـ Karim"]
+bad = [s for s in cases if ours(s) != ref(s)]
+for s in bad: print("DIFF", s, "\n ours", [hex(ord(c)) for c in ours(s)], "\n ref ", [hex(ord(c)) for c in ref(s)])
+random.seed(1); W = ["اجتماع", "المورد", "لازم", "كتالوج", "على", "Ahmed", "PDF", "invoice", "25", "10:30", "٣٠", "3.5", "الأربعاء", "شؤون", "سماء"]; n = 0
+for _ in range(4000):
+    s = " ".join(random.choice(W) for _ in range(random.randint(1, 7)))
+    if ours(s) != ref(s):
+        n += 1
+        if n < 4: print("DIFF", s, "\n ", ours(s), "\n ", ref(s))
+print("Arabic joining and order:", len(cases) - len(bad), "of", len(cases), "phrases,", 4000 - n, "of 4000 random mixes match")
+def show(name, doc, text="Hold the remote button to talk", sub=None, flags=3):
+    o = L.screen(doc.encode(), text.encode(), sub and sub.encode(), flags)
+    im = Image.frombytes("L", (648, 480), bytes(255 * v for v in L.pixels()[:648 * 480])); im.save(f"{out}/{name}.png")
+    print(name, "ok" if not o else f"FAIL {o} pixels off the screen"); return o
+D = "2026-12-2"
+busy = "\n".join(["N 2026-12-27T08:10", "P متنساش عينات العميل - leave by 3:30",
+  f"V {D}7T09:00 {D}7T09:30 Team standup", f"V {D}7T10:30 {D}7T12:00 اجتماع مع المورد الجديد", f"V {D}7T11:00 {D}7T12:30 Call with Ahmed about pricing",
+  f"V {D}7T14:00 {D}7T15:00 Dentist", f"V {D}7T16:00 {D}7T18:30 مراجعة الكتالوج مع فريق التصميم والطباعة", f"V {D}7T20:45 {D}7T22:00 عشاء",
+  f"V {D}8 - إجازة رسمية", f"V {D}8T07:30 {D}8T08:15 Gym", f"V {D}8T13:00 {D}8T13:30 غداء", f"V {D}8T13:30 {D}8T14:00 Bank transfer", f"V {D}8T21:30 - Late call US",
+  f"V {D}9T09:30 {D}9T11:00 زيارة المصنع", f"V {D}9T12:00 {D}9T13:00 A", f"V {D}9T12:00 {D}9T13:00 B", f"V {D}9T12:15 {D}9T13:00 C", f"V {D}9T17:00 {D}9T18:00 Supplier call",
+  "M 14", "T ! Send the price list", "T اطبع خمسين كتالوج للمعرض", "T Call the landlord about the lease renewal before Thursday", "T ادفع فاتورة الكهرباء", "T Order PLA",
+  "T ! راجع عقد Ahmed قبل التوقيع", "T Book flights", "T احجز ميعاد الدكتور", "T Update the website", "T Buy milk", "T Backup photos"])
+f = show("busy", busy)
+f += show("quiet", f"N 2026-12-26T15:00\nV {D}6T16:00 {D}6T17:00 Supplier call\nM 1\nT اطبع خمسين كتالوج")
+f += show("empty", "N 2026-12-26T15:00\nM 0", "REC 02:10", None, 7)
+f += show("update", busy, "Press KEY1 to install", "Update to 0.5.0 is ready")
+f += show("old-sender", "D Sat 26 Dec\nP Dentist 4pm\nE 10:30  Supplier call\nT ! Buy milk\nT اشتري لبن")
+for i in range(3000):                               # broken input must not crash or draw outside
+    d = bytearray(busy.encode())
+    for _ in range(random.randint(1, 30)): d[random.randrange(len(d))] = random.randrange(1, 256)
+    L.screen(bytes(d), b"x", None, 3)
+print("3000 damaged messages drawn without a crash")
+sys.exit(bool(bad or n or f))

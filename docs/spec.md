@@ -30,7 +30,7 @@ Changes from v0.3:
 | **R13** | **Shared with Claude** | Claude can read and change tasks, events and meetings, and pin a note to the screen (MCP connector on the hub) |
 
 Out of scope for v0.4: an on-device LLM, Google/Apple calendar sync, speaker
-separation (diarisation), Arabic text on the e-ink (§ 8).
+separation (diarisation).
 
 ## 2. System split
 
@@ -108,15 +108,18 @@ with one flag byte: `1` first, `0` middle, `2` last, `3` only (first and last). 
 line per item:
 
 ```
-D <date line>               e.g. D Tue 22 Dec
-E <time> <title>            event, up to 4
-T <title>                   open task, up to 6 (the sender adds "... and N more")
-P <text>                    pinned note, shown boxed (from the app or Claude)
+N <yyyy-mm-ddThh:mm>        local time now; first line
+P <text>                    pinned note, shown on top (from the app or Claude)
+V <start> <end or -> <title>  event; a date without a time is all day (sent for 7 days)
+M <count>                   open tasks in all
+T <title>                   open task ("! " in front = high priority)
 ```
 
-The display draws the top 400 px from this. The bottom 80 px is its own status
-strip (Remote / Phone link, "Listening…", "REC mm:ss"). Until Arabic fonts are in,
-non-ASCII characters are drawn as `?` (§ 8).
+The display draws three days from 9:00 to 21:00 beside the task list (`calendar.h`). All-day
+and earlier events go above the hours, later ones below. It keeps time itself and moves on at
+midnight. `text.h` joins Arabic letters and puts mixed lines in the right order. The bottom 42 px
+is its own strip (links, "Listening…", "REC mm:ss"). The older lines `D <date>` and
+`E <time> <title>` still work and show as a plain list. `tests/screen` draws all this on a PC.
 
 **KEY0** taps start/stop a meeting on the remote. KEY1/KEY2 are spare until the
 main firmware has more screens (Tasks, Calendar, after-meeting review).
@@ -185,9 +188,7 @@ SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
 
 1. Egyptian Arabic and mixed speech accuracy: Apple Speech vs faster-whisper,
    near and at 1–2 m. **Bench Stage 16.**
-2. Arabic on the e-ink: needs an Arabic font with shaping and right-to-left layout
-   (e.g. a pre-rendered bitmap font, or render on the phone and send a bitmap). Until
-   then, Latin text only.
+2. Arabic on the e-ink: done in 0.5.0 (`text.h`); check it on the real panel.
 3. Connector security: public HTTPS + OAuth for the MCP endpoint, instead of a secret
    path. Needed before the hub holds anything sensitive.
 4. iOS background: does a one-hour stream keep arriving with the phone locked? Test
@@ -228,11 +229,11 @@ Service `7a1e0201-…` on both devices:
 |---|---|
 | `…0202` write / notify | `begin name=<image> ver=<v> size=<n> sha256=<hex>`, `abort` / `ack <offset>`, `sending <n>`, `press …`, `flashing`, `done`, `err <why>` |
 | `…0203` write, with or without response | `u32 offset` + bytes. Up to 4 KB may be unacknowledged; after 1 s without progress the sender goes back to the last acknowledged offset |
-| `…0204` read | `display-p5 0.4.2;remote 0.4.2` |
+| `…0204` read | `display-p5 0.5.0;remote 0.5.0` |
 
 Safeguards: the image must be for that device and panel; it is held in PSRAM and its SHA-256
 checked before flash is written; somebody must press the device's button to install; and the
-new firmware must run for 20 s or the bootloader returns to the old one. Images are not signed,
+new firmware must run for 20 s and have its Bluetooth link back, or the board returns to the old one (after 10 minutes at most). Images are not signed,
 so whoever can commit to the repository can issue an update.
 
 Both boards use the partition scheme **16M Flash (3MB APP/9.9MB FATFS)**. An update over BLE

@@ -26,17 +26,15 @@ button:disabled{opacity:.45}.main{background:var(--fill);color:#fff}.stop{backgr
 :focus-visible{outline:3px solid #4d8fdd;outline-offset:2px}
 input{font:inherit;font-size:16px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:8px 11px;-webkit-appearance:none;appearance:none}
 label{display:block;font-size:14px;color:var(--dim)}label input{margin-top:3px}
-.row{display:flex;gap:9px;align-items:end;flex-wrap:wrap;margin-top:10px}.row>*{flex:1 1 120px}
+.row{display:flex;gap:9px;align-items:end;flex-wrap:wrap;margin-top:10px}.row>*{flex:1 1 90px}
 .box{width:26px;height:26px;border:2px solid var(--dim);border-radius:7px}
 .time{font-weight:650;color:var(--blue);width:56px;flex:none;font-variant-numeric:tabular-nums;font-size:15px}
 .pill{font-size:13px;font-weight:600;padding:0 13px;border-radius:99px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}.on .dot{background:var(--ok)}
 .rec{background:var(--redfill);color:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px;margin-bottom:12px}
 .rec b{font-size:24px;font-variant-numeric:tabular-nums;display:block;line-height:1.15}.rec div{flex:1}.rec button{background:#fff;color:#8e1c15}
-.dev{background:#25292d;border-radius:22px;padding:16px 16px 30px;margin:0 auto}
-.eink{aspect-ratio:648/480;background:#e6e5dd;color:#17181a;border-radius:3px;padding:3.2% 3%;overflow:hidden;display:flex;flex-direction:column;font:500 min(2.9vw,13.5px)/1.5 Arial,Helvetica,sans-serif;white-space:nowrap}
-.eink b{font-size:1.45em;line-height:1.25}.eink p{overflow:hidden;text-overflow:clip}.eink .pin{border:1px solid;padding:0 .5em;margin:.2em 0}
-.eink .bar{margin-top:auto;border-top:1px solid;padding-top:.25em}
+.dev{background:#25292d;border-radius:16px;padding:10px 10px 18px;margin:0 auto}
+.eink{display:block;width:100%;height:auto;border-radius:3px}
 .kv{display:flex;justify-content:space-between;gap:14px;padding:9px 0}.kv+.kv{border-top:1px solid var(--line)}.kv span:last-child{color:var(--dim);text-align:end;overflow-wrap:anywhere}.kv .good{color:var(--ok)!important}
 progress{width:100%;height:9px;accent-color:var(--fill);margin-top:9px}
 audio{width:100%;margin-top:4px}
@@ -59,7 +57,7 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
 <section id="today">
  <div class="head"><div><h1>Today</h1><p class="dim" id="date"></p></div><button class="pill link" id="pill"></button></div>
  <form class="card" id="add"><label for="title">Task or event</label><input id="title" autocomplete="off" dir="auto" enterkeyhint="done">
-  <div class="row"><label>Date<input type="date" id="day"></label><label>Time<input type="time" id="clock"></label></div>
+  <div class="row"><label style="flex-basis:100%">Date<input type="date" id="day"></label><label>From<input type="time" id="clock"></label><label>To<input type="time" id="until"></label></div>
   <div class="row"><button class="main" id="addtask">Add task</button><button type="button" id="addevent">Add event</button></div></form>
  <h2>Calendar</h2><ul id="events"></ul>
  <h2>Tasks</h2><ul id="tasks"></ul>
@@ -77,8 +75,8 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
 
 <section id="device" hidden>
  <div class="head"><h1>Device</h1><button class="pill link"></button></div>
- <div class="dev"><div class="eink" id="eink" role="img" aria-label="Preview of the e-ink display"></div></div>
- <p class="dim" style="margin:8px 2px">The display's font has no Arabic yet, so those letters show as “?” there.</p>
+ <div class="dev"><canvas class="eink" id="eink" width="1296" height="960" role="img" aria-label="Preview of the e-ink display"></canvas></div>
+ <p class="dim" style="margin:8px 2px">Three days, 9 am to 9 pm. Earlier, later and all-day events go above or below the hours.</p>
  <div class="card"><button class="main wide" id="connect"></button>
   <div class="kv" style="margin-top:6px"><span>Display</span><span id="s-display"></span></div><div class="kv"><span>Remote</span><span id="s-remote"></span></div></div>
  <h2>Software updates</h2><div class="card" id="fw"></div>

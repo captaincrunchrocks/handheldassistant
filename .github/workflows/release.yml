@@ -21,6 +21,8 @@ jobs:
           ! gh release view "v$V" >/dev/null 2>&1
       - name: Update protocol test
         run: cmp firmware/display/ota_ble.h firmware/remote/ota_ble.h && python3 tests/ota/test_ota.py
+      - name: Calendar and Arabic text test
+        run: pip install -q python-bidi arabic-reshaper pillow && python3 tests/screen/test_screen.py
       - uses: arduino/setup-arduino-cli@v2
       - run: |
           arduino-cli config init

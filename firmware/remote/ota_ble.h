@@ -4,7 +4,7 @@
 // The whole image is received into PSRAM and its SHA-256 checked before flash is touched.
 // Then the user must press the button on the device: anyone in radio range can connect,
 // so nothing is installed without somebody at the device. After the restart the new
-// firmware must run for 20 s, or the bootloader goes back to the old one.
+// firmware must link up again, or the bootloader goes back to the old one.
 #pragma once
 #include <Arduino.h>
 #include <atomic>
@@ -85,16 +85,28 @@ class OtaImage {
 #ifdef ARDUINO_ARCH_ESP32
 #include <Update.h>
 #include <esp_ota_ops.h>
+#include <esp_task_wdt.h>
 #include <mbedtls/sha256.h>
 
-// Arduino would mark a new image good at once; wait until it has run for a while.
+// Arduino would mark a new image good at once. Here it must first run for 20 s AND have its
+// Bluetooth link back, because that link is the only way to repair it without a PC. If the
+// link hasn't come back in 10 minutes, restart: the bootloader then starts the old image.
 extern "C" bool verifyRollbackLater() { return true; }
 
-inline void otaMarkGood() {                    // call from loop()
+inline void otaMarkGood(bool linked, bool idle) {   // call from loop()
   static bool done = false;
   if (done || millis() < 20000) return;
-  done = true;
-  esp_ota_mark_app_valid_cancel_rollback();
+  esp_ota_img_states_t st;
+  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) != ESP_OK || st != ESP_OTA_IMG_PENDING_VERIFY) { done = true; return; }
+  if (linked) { done = true; esp_ota_mark_app_valid_cancel_rollback(); Serial.println("update: confirmed"); }
+  else if (idle && millis() > 600000) { Serial.println("update: no link, going back"); delay(100); ESP.restart(); }
+}
+
+// Restarts the board if loop() hangs for 90 s, since nobody can plug in a PC to look.
+inline void hangGuard() {
+  esp_task_wdt_config_t c = {.timeout_ms = 90000, .idle_core_mask = 1, .trigger_panic = true};
+  esp_task_wdt_reconfigure(&c);
+  enableLoopWDT();
 }
 
 inline bool otaShaOk(const OtaImage &im) {

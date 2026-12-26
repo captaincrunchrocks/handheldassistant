@@ -1,4 +1,5 @@
-import { U, Clips, Sender, wav, screenDoc, screenText, screenChunks, sortTasks, sha256, dayISO, minuteISO } from './core.js';
+import { U, Clips, Sender, wav, screenText, screenChunks, sortTasks, sha256, dayISO, minuteISO } from './core.js';
+import { preview } from './preview.js';
 
 const $ = id => document.getElementById(id);
 // Everything typed, spoken or fetched goes in as text, never as markup.
@@ -109,7 +110,8 @@ async function change(k, id, method, body) {           // task / event edits, he
   save('local', local); render(); push();
   return true;
 }
-const doc = () => hubOn() && remoteData.screen || screenDoc(local.tasks, local.events, local.pin);
+const pinText = () => hubOn() ? remoteData.screen?.pin?.text || '' : local.pin;
+const doc = () => screenText(data().tasks, data().events, pinText());
 
 // ---------- Bluetooth ----------
 let device = null, ch = {}, state = 'off', wanted = false, fw = {}, remoteSeen = 0, shown = null, sender = null;
@@ -195,9 +197,9 @@ let pushT = 0;
 function push() {
   clearTimeout(pushT);
   pushT = setTimeout(async () => {
-    const t = screenText(doc());
+    const all = doc(), t = all.slice(all.indexOf('\n'));            // the clock alone is no reason to redraw
     if (state !== 'on' || !ch.screen || t === shown || sender) return;
-    try { for (const c of screenChunks(t)) await write(ch.screen, c); shown = t; } catch (e) { log('Screen: ' + why(e)); }
+    try { for (const c of screenChunks(all)) await write(ch.screen, c); shown = t; } catch (e) { log('Screen: ' + why(e)); }
     render();
   }, 800);
 }
@@ -237,10 +239,26 @@ async function install(name) {
     const img = new Uint8Array(await r.arrayBuffer());
     if (await sha256(img) !== it.sha256) throw Error('the download is damaged');
     await sender.run(name, manifest.version, img, it.sha256);
-    fwMsg = `Installed ${manifest.version}. It is restarting.`;
+    fwMsg = 'Installed. It is restarting. Keep this page open.';
   } catch (e) { fwBad = true; fwMsg = `Not updated: ${why(e)}. The old software is still there.`; log(fwMsg); }
   sender = null; fwPart = null; renderFw();
-  if (!fwBad && name === 'remote') for (let i = 0; i < 6 && fw.remote !== manifest.version; i++) { await sleep(5000); await readFw(); renderFw(); }
+  if (!fwBad) confirmFw(name);
+}
+
+// New software only stays if its Bluetooth link comes back, so wait here until it has.
+async function confirmFw(name) {
+  const key = name === 'remote' ? 'remote' : name, t0 = Date.now(); let good = 0;
+  await sleep(4000);
+  while (Date.now() - t0 < 180000 && good < 6) {
+    if (state === 'on') await readFw();
+    good = state === 'on' && fw[key] === manifest.version ? good + 1 : 0;
+    if (sender) return;
+    if (good) fwMsg = 'Running ' + manifest.version + '. Checking that it stays up…';
+    renderFw(); await sleep(5000);
+  }
+  fwBad = good < 6;
+  fwMsg = fwBad ? 'The new version did not come back in 3 minutes. Keep the page open: after 10 minutes the device returns to its old software by itself.' : `Update finished. ${manifest.version} is running.`;
+  log(fwMsg); renderFw();
 }
 
 // ---------- screen ----------
@@ -270,14 +288,14 @@ function render() {
   $('hubstate').textContent = hubOn() ? hubState || 'Connecting…' : 'Off';
 }
 function renderLists() {
-  const d = data(), today = dayISO(), pinNow = doc().pin?.text || '';
+  const d = data(), today = dayISO(), pinNow = pinText();
   const key = JSON.stringify([d.tasks, d.events, today, pinNow, editing]);
   if (renderLists.key === key) return;                 // status lines come every 2 s: leave the page alone
   renderLists.key = key;
   const ev = d.events.filter(e => e.start.slice(0, 10) >= today).sort((a, b) => a.start.localeCompare(b.start));
   const row = (k, x, lead, sub) => el('li', {}, lead, el('button', { className: 'plain t', style: 'justify-content:start;font-weight:400;color:inherit;padding:4px 0;display:block', onclick: () => edit(k, x), title: 'Edit' },
     x.title, sub ? el('small', { textContent: sub }) : null), el('button', { className: 'plain', textContent: 'Delete', ariaLabel: 'Delete ' + x.title, onclick: () => remove(k, x) }));
-  $('events').replaceChildren(...ev.length ? ev.map(e => row('events', e, el('span', { className: 'time', textContent: e.start.length > 10 ? e.start.slice(11, 16) : 'All day' }), day(e.start) + (e.location ? ' · ' + e.location : ''))) : [empty('Nothing coming up')]);
+  $('events').replaceChildren(...ev.length ? ev.map(e => row('events', e, el('span', { className: 'time', textContent: e.start.length > 10 ? e.start.slice(11, 16) : 'All day' }), day(e.start) + (e.end?.length > 10 ? ' until ' + e.end.slice(11, 16) : '') + (e.location ? ' · ' + e.location : ''))) : [empty('Nothing coming up')]);
   const ts = sortTasks(d.tasks);
   $('tasks').replaceChildren(...ts.length ? ts.map(t => row('tasks', t, el('button', { className: 'plain', ariaLabel: 'Mark done: ' + t.title, onclick: async () => {
     if (await change('tasks', t.id, 'PATCH', { done: true })) toast('Done: ' + t.title, 'Undo', () => change('tasks', t.id, 'PATCH', { done: false })); } }, el('span', { className: 'box' })),
@@ -287,7 +305,7 @@ function renderLists() {
 }
 function edit(k, x) {
   const s = (k === 'tasks' ? x.due : x.start) || '';
-  editing = { k, id: x.id }; $('title').value = x.title; $('day').value = s.slice(0, 10); $('clock').value = s.slice(11, 16);
+  editing = { k, id: x.id }; $('title').value = x.title; $('day').value = s.slice(0, 10); $('clock').value = s.slice(11, 16); $('until').value = (x.end || '').slice(11, 16);
   $('title').focus(); render();
 }
 async function remove(k, x) {
@@ -299,19 +317,20 @@ async function submit(k) {
   if (!title) return $('title').focus();
   if (t && !d) d = dayISO();
   if (k === 'events' && !d) { toast('Choose a date for the event'); return $('day').focus(); }
-  const at = d ? d + (t ? 'T' + t : '') : '', body = k === 'tasks' ? { title, due: at } : { title, start: at };
+  const at = d ? d + (t ? 'T' + t : '') : '', u = $('until').value;
+  if (k === 'events' && t && u && u <= t) { toast('The end must be after the start'); return $('until').focus(); }
+  const body = k === 'tasks' ? { title, due: at } : { title, start: at, end: t && u ? d + 'T' + u : '' };
   const e = editing?.k === k ? editing.id : null;
   if (await change(k, e, e ? 'PATCH' : 'POST', body)) {
     if (editing && !e) await change(editing.k, editing.id, 'DELETE');      // turned a task into an event, or back
-    editing = null; for (const i of ['title', 'day', 'clock']) $(i).value = ''; render();
+    editing = null; for (const i of ['title', 'day', 'clock', 'until']) $(i).value = ''; render();
   }
 }
 function renderEink() {
-  const l = screenText(doc()).split('\n').map(s => [...s].map(c => c.codePointAt(0) < 128 ? c : '?').join('')), out = [];
-  for (const s of l) { const t = s.slice(2); out.push(s[0] === 'D' ? el('b', { textContent: t }) : el('p', { textContent: (s[0] === 'T' ? '☐ ' : '') + t, className: s[0] === 'P' ? 'pin' : '' })); }
-  const r = rec.recording;
-  out.push(el('p', { className: 'bar', textContent: `Remote: ${Date.now() - remoteSeen < 6000 ? 'linked' : 'searching'}   Phone: ${state === 'on' ? 'linked' : '-'}` }), el('b', { textContent: r ? (r.kind === 'ptt' ? 'Listening...' : 'REC') : 'Hold the remote button to talk' }));
-  $('eink').replaceChildren(...out);
+  if (view !== 'device') return;
+  const r = rec.recording, strip = { text: r ? r.kind === 'ptt' ? 'Listening...' : 'REC  ' + mmss((Date.now() - r.start) / 1000) : 'Hold the remote button to talk', rec: !!r, remote: Date.now() - remoteSeen < 6000, phone: state === 'on' };
+  const t = doc(), key = t + JSON.stringify(strip);
+  if (key !== renderEink.key) { renderEink.key = key; preview($('eink'), t, strip); }
 }
 function renderFw() {
   const k = Object.keys(fw), out = [];
@@ -321,7 +340,7 @@ function renderFw() {
   else if (!k.length) out.push(el('p', { className: 'dim', textContent: 'This display needs one install over USB before it can update from here.' }));
   else for (const n of k.sort()) {
     const nv = manifest?.firmware[n] && manifest.version, b = el('div', { className: 'kv', style: 'align-items:center' }, el('span', { textContent: `${n === 'remote' ? 'Remote' : 'Display'} ${fw[n]}` }));
-    b.append(nv && nv !== fw[n] ? el('button', { textContent: 'Update to ' + nv, disabled: !!sender || !!rec.recording, onclick: () => install(n) }) : el('span', { textContent: nv ? 'Up to date' : '', className: 'good' }));
+    b.append(nv && nv !== fw[n] ? el('button', { textContent: 'Update to ' + nv, disabled: !!sender || !!rec.recording, onclick: () => install(n) }) : el('span', {}, nv ? 'Up to date ' : '', nv ? el('button', { textContent: 'Reinstall', disabled: !!sender || !!rec.recording, onclick: () => install(n) }) : ''));
     out.push(b);
   }
   if (k.length && !fw.remote) out.push(el('p', { className: 'dim', textContent: 'Remote: not linked, or needs its first install over USB.' }));

@@ -176,7 +176,7 @@ void otaSetup(BLEServer *srv) {
 
 // Returns true while an update owns the device (no recording, no status lines).
 bool otaLoop() {
-  otaMarkGood();
+  otaMarkGood(connected, mode == IDLE);
   if (otaAbort.exchange(false)) { if (ota.state != OtaImage::IDLE) otaFail("cancelled"); }
   if (!connected && ota.state != OtaImage::IDLE) ota.reset();
   if (otaCmdNew) {
@@ -248,6 +248,7 @@ void setup() {
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);
+  hangGuard();
   pinMode(PIN_BTN, INPUT_PULLUP);
   led(0, 0, 8);
 
