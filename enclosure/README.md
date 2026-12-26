@@ -42,6 +42,20 @@ Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones
    rigid part can be put in, in order.
 
 0.2 mm layers (0.12 for the keys), 4 walls, 20 % infill. No supports, except under the button cap (`remote_cap`). The files are already the right way up.
+### Ready-made plates for a 240 × 150 mm bed (MakerBot Replicator 2)
+
+`stl/plates/`, made by `plates.py`, hold every part on four plates. A 5 mm, one-layer brim is part of the model, so
+**raft off** and no extra brim. Trim the brim off afterwards, also inside the notches and slots.
+
+| Plate | Parts | Size with brim (mm) | Layer | Supports |
+|---|---|---|---|---|
+| 1 | Remote tub, lid, deck | 115 × 82 × 25 | 0.2 | Off |
+| 2 | Display shell, tray | 227 × 141 × 15 | 0.2 | Off |
+| 3 | Display back, stand | 186 × 141 × 22 | 0.2 | Off |
+| 4 | Button cap, 3 keys | 53 × 54 × 6 | 0.12 | On |
+
+![Plates](previews/plates.png)
+
 PLA softens at about 55–60 °C: **never leave either device in a car or in direct summer sun.** PETG is better if that's likely.
 
 ## Hardware
