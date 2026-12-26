@@ -34,14 +34,15 @@ Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones
    reset and switch must line up.
 2. With calipers: the 4000 mAh cell must be 8.5 mm thick or less, the 650 mAh cell 8.0 mm or less.
 3. Only then the real parts. `remote_test` doesn't fit → change `dev`, `cell`, `tp` or `slide` at the top of
-   `remote.scad`; display → `display.scad`. Then run `python3 check.py out`.
+   `remote.scad`; display → `display.scad`. Then run `python3 check.py out`: it checks that nothing overlaps and that every
+   rigid part can be put in, in order.
 
-0.2 mm layers (0.12 for the keys), 4 walls, 20 % infill, no supports. The files are already the right way up.
+0.2 mm layers (0.12 for the keys), 4 walls, 20 % infill. No supports, except under the button cap (`remote_cap`). The files are already the right way up.
 PLA softens at about 55–60 °C: **never leave either device in a car or in direct summer sun.** PETG is better if that's likely.
 
 ## Hardware
 
-Display: 5 × M2 × 6 self-tapping. Remote: 2 × M2 × 16 from below, 4 × M2 × 5 for the button board.
+Display: 5 × M2 × 6 self-tapping, through the top and bottom edges into the cover. Remote: 2 × M2 × 16 from below, 4 × M2 × 5 for the button board.
 Perfboard 27 × 28 mm, holes 21.8 × 23.2 mm apart, button in the middle. 0.5 and 1 mm foam tape, Kapton tape.
 
 ## Remote
@@ -68,7 +69,7 @@ Its own USB ports are inside: open the case and **unplug the cell** before using
 3. Three keys into their holes from inside, then the EE04 on its four pegs. Fold the long ribbon once at 45° and lay it
    in the middle strip. No sharp creases.
 4. Cell on 0.5 mm foam, wires at the top. Antenna flat on the cover above the ribbon, not over the cell.
-5. Cover, five screws, lightly.
+5. Cover on, then five screws lightly through the edges: three at the top, two at the bottom.
 
 **The 4000 mAh cell has bare wires.** Before it goes near the EE04: tape each end, fit a JST-PH plug, and do bench Stage 5
 (polarity with a meter, then the charge current). The EE04 may charge at about 2 A, 0.5 C for this cell; its label doesn't give a limit.

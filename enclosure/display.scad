@@ -36,14 +36,13 @@ cx = 0.4; cy = 7.0; bay_w = 51.2;      // cell bay
 module in() translate([wl, wb, 0]) children();
 module rb(w, h, d, r) hull() for (x = [r, w - r], y = [r, h - r]) translate([x, y, 0]) cylinder(r = r, h = d);
 module sl(len, wid, dep) rotate([0, 90, 0]) hull() for (s = [-1, 1]) translate([0, s * (len - wid) / 2, 0]) cylinder(d = wid, h = dep);  // long in Y, through X
-bs = [[2.8, 2.8], [Li - 2.8, 2.8], [2.8, Hi - 2.8], [Li - 2.8, Hi - 2.8], [70, Hi - 2.8]];
+bs = [[4.6, 0], [Li - 4.6, 0], [4.6, Hi], [Li - 4.6, Hi], [70, Hi]];
 
-module boss(p) {                       // grows out of the wall at 45 degrees, so it prints without supports
-  ex = p[0] < 5 ? -0.5 : p[0] > Li - 5 ? Li + 0.3 : p[0] - 2.8; ew = p[0] > 5 && p[0] < Li - 5 ? 5.6 : 0.2;
-  ey = p[1] < 5 ? -0.5 : Hi + 0.3;
-  hull() { translate([ex, ey, zc + 0.3]) cube([ew, 0.2, 0.1]); translate([p[0], p[1], zc + 6]) cylinder(d = 5.6, h = D - back_t - zc - 6);
-    translate([min(p[0], ex), min(p[1], ey), zc + 6]) cube([max(abs(p[0] - ex), 0.1), abs(p[1] - ey), D - back_t - zc - 6]); }
-}
+sd = D - back_t - 3.6;                 // screw height
+// The screws go in through the top and bottom edges, into lugs on the back cover. Nothing may stick
+// out inside the shell: the panel is as big as the opening and has to pass on its way in.
+module lug(p) translate([p[0] - 2.6, p[1] < 9 ? 0.25 : Hi - 5.65, D - back_t - 6.8]) cube([5.2, 5.4, 6.9]);
+module edge(p) translate([p[0], p[1] < 9 ? -wb : Hi + wl, sd]) rotate([p[1] < 9 ? -90 : 90, 0, 0]) children();   // from outside, inwards
 module shell() difference() {
   union() {
     difference() {
@@ -54,9 +53,8 @@ module shell() difference() {
       in() translate([c + (pw - aw) / 2 - 1.5, c + a_bot - 1.5, 0]) hull() { translate([0, 0, 0.9]) rb(aw + 3, ah + 3, 0.1, 1); translate([-0.9, -0.9, -0.01]) rb(aw + 4.8, ah + 4.8, 0.01, 1.9); }
       in() translate([c + tail_x - 10, -2, zp]) cube([20, 3, D]);                    // room for the ribbon's fold
     }
-    in() intersection() { translate([-0.6, -0.6, 0]) cube([Li + 1.2, Hi + 1.2, D]); for (p = bs) boss(p); }
   }
-  in() for (p = bs) translate([p[0], p[1], zc + 4.5]) cylinder(d = 1.7, h = D);
+  in() for (p = bs) edge(p) { translate([0, 0, -1]) cylinder(d = 2.3, h = 6); translate([0, 0, -0.01]) cylinder(d1 = 4.6, d2 = 2.3, h = 1.3); }
   in() translate([Li - 1, 0, 0]) {
     translate([0, by - usb_y, zb + h_usb]) sl(13, 7.2, 9);                              // the plug's body fits through
     for (k = key_y) translate([0, by - k, zb + h_key]) rotate([0, 90, 0]) cylinder(d = 4.5, h = 9);
@@ -76,17 +74,17 @@ module tray() difference() {
     }
   }
   in() translate([c + tail_x - 9.5, -1, 0]) cube([19, 4.5, D]);
-  in() for (p = bs) translate([p[0] - 3.2, p[1] - 3.2, 0]) cube([6.4, 6.4, D]);
   in() for (x = [60, 72]) translate([x, 44, 0]) rb(6, 40, D, 2);                         // lighter, and ties for the ribbon
 }
 module back() difference() {
   union() {
     translate([0, 0, D - back_t]) rb(W, H, back_t, 5.5);
+    in() for (p = bs) lug(p);
     in() for (h = holes) translate([bx - h[0], by - h[1], zb + 0.15]) cylinder(d = 5, h = D - back_t - zb);  // hold the board down
     in() for (r = [[8, 0.3, 42, 1.2], [8, Hi - 1.5, 54, 1.2], [84, 0.3, 32, 1.2], [80, Hi - 1.5, 38, 1.2]])
       translate([r[0], r[1], D - back_t - 1.5]) cube([r[2], r[3], 1.6]);                    // locating lip
   }
-  in() for (p = bs) translate([p[0], p[1], 0]) { cylinder(d = 2.3, h = D + 1); translate([0, 0, D - 1.3]) cylinder(d1 = 2.3, d2 = 4.6, h = 1.31); }
+  in() for (p = bs) edge(p) cylinder(d = 1.7, h = 8);
   in() for (h = holes) translate([bx - h[0], by - h[1], 0]) cylinder(d = 2.7, h = zb + 1.2);   // room for the peg
   in() for (j = [0:5]) translate([bx - 34 + j * 5, by - 62, 0]) rb(1.6, 26, D + 1, 0.79);
   for (i = [0:4]) translate([14, H - 24 - i * 3.2, D - 0.5]) cube([52 - i * 9, 1.2, 1]);

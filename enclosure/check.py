@@ -1,4 +1,5 @@
-"""Builds every part and checks it: one solid piece, closed mesh, nothing overlapping.
+"""Builds every part and checks it: one solid piece, closed mesh, nothing overlapping,
+and every rigid part can be put in, in order.
 Usage: python3 check.py <out-dir>   (needs openscad and: pip install trimesh manifold3d scipy networkx)"""
 import itertools, os, subprocess, sys
 import trimesh
@@ -20,4 +21,17 @@ for d in P:
         v = trimesh.boolean.intersection([M[d, a], M[d, b]], engine="manifold")
         if not v.is_empty and v.volume > 0.05:
             bad += 1; print(f"BAD  {d}: {a} and {b} overlap by {v.volume:.1f} mm3 at {v.bounds.round(1).tolist()}")
+# Can each rigid part be lowered into place past the parts already there? (x shift allowed where it goes in at an angle)
+ORDER = {"display": [("p_panel", ["shell"], 0), ("tray", ["shell", "p_panel"], 0), ("p_board", ["shell", "tray", "keys"], 0), ("p_cell", ["shell", "tray", "p_board"], 0), ("back", ["shell", "tray", "keys", "p_board", "p_cell"], 0)],
+         "remote": [("p_slide", ["tub"], None), ("p_cell", ["tub"], 1.4), ("deck", ["tub", "p_cell", "p_tp", "p_slide"], 0), ("p_board", ["tub", "deck"], 1.4)]}
+for d in ORDER:
+    for p, there, dx in ORDER[d]:
+        if dx is None: continue
+        top = max(M[d, q].bounds[1][2] for q in there) - M[d, p].bounds[0][2]; worst = 0
+        for i in range(1, int(top) + 2):
+            m = M[d, p].copy(); m.apply_translation([dx, 0, i - 0.5])
+            for q in there:
+                v = trimesh.boolean.intersection([m, M[d, q]], engine="manifold")
+                if not v.is_empty and v.volume > max(worst, 0.05): worst, why = v.volume, f"{q}, {i - 0.5} mm above its place, at {v.bounds.round(1).tolist()}"
+        bad += worst > 0; print(f"{'BAD ' if worst else 'ok  '} {d}: {p} goes in" + (f" - blocked by {why}: {worst:.1f} mm3" if worst else ""))
 print("all clear" if not bad else f"{bad} problem(s)"); sys.exit(bool(bad))
