@@ -10,6 +10,9 @@ final class DisplayLink: NSObject, ObservableObject {
     static let ctrl    = CBUUID(string: "7a1e0004-4d2b-4c1e-9b8a-6a5f00c0ffee")
     static let screen  = CBUUID(string: "7a1e0005-4d2b-4c1e-9b8a-6a5f00c0ffee")
 
+    static let otaService = CBUUID(string: "7a1e0201-4d2b-4c1e-9b8a-6a5f00c0ffee")
+    static let otaInfo    = CBUUID(string: "7a1e0204-4d2b-4c1e-9b8a-6a5f00c0ffee")
+
     enum ClipKind: String { case ptt, meeting }
 
     @Published var connected = false
@@ -20,6 +23,10 @@ final class DisplayLink: NSObject, ObservableObject {
     /// display), and its backlog, e.g. "0.0s". Linked = heard from in the last few seconds.
     @Published var remoteSeen: Date?
     @Published var remoteBacklog = ""
+
+    /// Installed versions, e.g. ["display-p5": "0.4.0", "remote": "0.4.0"].
+    @Published var firmware: [String: String] = [:]
+    var onOta: ((String) -> Void)?
 
     /// True once the screen characteristic is known, so pushes can be written.
     var ready: Bool { chars[Self.screen] != nil }
@@ -65,6 +72,27 @@ final class DisplayLink: NSObject, ObservableObject {
         }
     }
 
+    func readFirmware() {
+        guard let p = peripheral, let c = chars[Self.otaInfo] else { return }
+        p.readValue(for: c)
+    }
+
+    @discardableResult
+    func otaCommand(_ s: String) -> Bool {
+        guard connected, let p = peripheral, let c = chars[Updater.ctrl] else { return false }
+        p.writeValue(Data(s.utf8), for: c, type: .withResponse)
+        return true
+    }
+
+    /// Image bytes per packet: what fits in one write, less the 4-byte offset.
+    var otaChunk: Int { max(16, min(244, peripheral?.maximumWriteValueLength(for: .withoutResponse) ?? 20) - 4) }
+
+    func otaData(_ d: Data) -> Bool {
+        guard let p = peripheral, let c = chars[Updater.data], p.canSendWriteWithoutResponse else { return false }
+        p.writeValue(d, for: c, type: .withoutResponse)
+        return true
+    }
+
     private func scan() {
         central.scanForPeripherals(withServices: [Self.service])
     }
@@ -78,7 +106,8 @@ final class DisplayLink: NSObject, ObservableObject {
         if text.hasPrefix("start") {
             finishClip()
             openClip(text.contains("mode=meeting") ? .meeting : .ptt)
-        } else if text.hasPrefix("stop"), clip != nil {
+        } else if (text.hasPrefix("stop") || text.hasPrefix("idle")), clip != nil, clipEnd == nil {
+            // "idle" closes a clip whose "stop" was sent while the phone was away.
             recording = nil
             recordingSince = nil
             clipEnd = Date()
@@ -128,7 +157,12 @@ final class DisplayLink: NSObject, ObservableObject {
 
 extension DisplayLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ c: CBCentralManager) {
-        if c.state == .poweredOn { scan() }
+        guard c.state == .poweredOn else { connected = false; return }
+        if let p = peripheral {              // restored by iOS: carry on with the same display
+            if p.state == .connected { centralManager(c, didConnect: p) } else { c.connect(p) }
+        } else {
+            scan()
+        }
     }
 
     func centralManager(_ c: CBCentralManager, willRestoreState dict: [String: Any]) {
@@ -148,34 +182,44 @@ extension DisplayLink: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
         connected = true
-        p.discoverServices([Self.service])
+        p.discoverServices([Self.service, Self.otaService])
     }
 
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         connected = false
         chars = [:]
+        firmware = [:]
+        if clip != nil { finishClip() }     // keep what arrived; the rest comes after reconnecting
         remoteSeen = nil
         c.connect(p)          // pending connect: iOS reconnects when the display is back in range
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
-        for s in p.services ?? [] where s.uuid == Self.service {
-            p.discoverCharacteristics([Self.audio, Self.status, Self.ctrl, Self.screen], for: s)
-        }
+        for s in p.services ?? [] { p.discoverCharacteristics(nil, for: s) }
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
         for ch in s.characteristics ?? [] {
             chars[ch.uuid] = ch
-            if ch.uuid == Self.audio || ch.uuid == Self.status { p.setNotifyValue(true, for: ch) }
+            if [Self.audio, Self.status, Updater.ctrl].contains(ch.uuid) { p.setNotifyValue(true, for: ch) }
         }
-        if ready { onReady?() }
+        if s.uuid == Self.otaService { readFirmware() }
+        if s.uuid == Self.service && ready { onReady?() }
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
         guard let v = ch.value else { return }
         if ch.uuid == Self.status, let s = String(data: v, encoding: .utf8) {
             handleStatus(s)
+        } else if ch.uuid == Updater.ctrl, let s = String(data: v, encoding: .utf8) {
+            onOta?(s)
+        } else if ch.uuid == Self.otaInfo, let s = String(data: v, encoding: .utf8) {
+            var f: [String: String] = [:]
+            for part in s.split(separator: ";") {
+                let kv = part.split(separator: " ", maxSplits: 1).map(String.init)
+                if kv.count == 2 { f[kv[0]] = kv[1] }
+            }
+            firmware = f
         } else if ch.uuid == Self.audio, let pkt = AudioPacket(v) {
             handleAudio(pkt)
         }

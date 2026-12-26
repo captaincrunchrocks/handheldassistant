@@ -797,3 +797,16 @@ Copy this into a new file, `docs/bench-results.md`, and fill it in.
 | 15 Hub | | ☐ ☐ | test_hub ☐ ; EN extraction ☐ ; AR ☐ ; mixed ☐ |
 | 16 STT | | ☐ ☐ | First look (Whisper small, 2 clips, not scored): English good, Arabic partly right, mixed poor; auto language detection took an English sentence for Arabic ; Whisper ___ : EN ___ % / AR ___ % / mixed ___ % ; Apple: EN ___ / AR ___ / mixed ___ |
 | 17 Claude ↔ screen | | ☐ ☐ | --text ☐ ; hub → screen ☐ ; Claude pin ☐ ; Claude reads list ☐ |
+
+**Recording 035343 (97.5 s, 2026-12-26):** no missing packets, no clipping, speech about 22 dB
+over noise. Whisper small: the English part had only small mistakes; Egyptian Arabic was partly right; sentences
+that mix both came out wrong or invented. Whisper large-v3-turbo, tried on five hard parts:
+Arabic clearly better ("كلمني مبارح وعايز يعرف الطلب هيوصل امتى"), mixed sentences still lose
+some English words. Not scored against the script. The second file (035520) was empty: the PC
+script opened a stray file for packets that arrived after "stop". Fixed in `meeting_recv.py`
+and the app.
+
+**Updatable firmware (`firmware/display`, `firmware/remote`, from 0.4.0):** compiles; the update
+protocol passes `tests/ota/test_ota.py` on a PC with 2 % packet loss. **Not yet run on the
+boards.** To do: first install over USB, then an update of each device, then pull power during
+a transfer and check the old firmware still starts.

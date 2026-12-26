@@ -1,0 +1,51 @@
+# Issue an update: change the number in the VERSION file (e.g. 0.4.0 -> 0.4.1) and commit.
+# This builds the display and remote firmware and the iPhone app, and makes release v<number>.
+# The phone and tools/fw_update.py read manifest.json from the newest release.
+name: Release
+on:
+  push:
+    paths: [VERSION]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version is new and well formed
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(cat VERSION); echo "$V" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'
+          ! gh release view "v$V" >/dev/null 2>&1
+      - name: Update protocol test
+        run: cmp firmware/display/ota_ble.h firmware/remote/ota_ble.h && python3 tests/ota/test_ota.py
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.13
+          arduino-cli lib install GxEPD2@1.6.9
+      - run: tools/build_fw.sh dist && python3 tools/manifest.py dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            dist/*.bin
+            dist/manifest.json
+  app:
+    uses: ./.github/workflows/ios.yml
+  release:
+    needs: [firmware, app]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(cat VERSION); git log -1 --format=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.txt
+          gh release create "v$V" got/firmware/* got/HandheldAssistant-ipa/HandheldAssistant.ipa \
+            got/simulator-screenshot/screen.png --target "$GITHUB_SHA" --title "v$V" --notes-file notes.txt --latest

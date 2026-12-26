@@ -1,3 +1,25 @@
+# iPhone app
+
+GitHub builds the app on a Mac, so you don't need one. Each release has
+`HandheldAssistant.ipa`, unsigned. To install it from Windows with a free Apple ID:
+
+1. Install iTunes and iCloud **from Apple's website** (not the Microsoft Store), then
+   [Sideloadly](https://sideloadly.io).
+2. Download `HandheldAssistant.ipa` from the newest release.
+3. Connect the iPhone by USB and tap **Trust**. Drag the file into Sideloadly, enter your
+   Apple ID and press **Start**. Sideloadly is a third-party tool that signs in to Apple with
+   that ID; a separate Apple ID keeps your main one out of it.
+4. On the iPhone: **Settings → General → VPN & Device Management**, trust your Apple ID.
+   Then **Settings → Privacy & Security → Developer Mode**, turn it on and restart.
+
+A free Apple ID signs for **7 days**. Install again with the same Apple ID to renew; the
+recordings and settings stay.
+
+If the update screen doesn't see the display's version after its firmware changed, turn
+Bluetooth off and on once in Settings: iOS remembers a device's old services.
+
+---
+
 # iPhone app — draft (v0.2, not compiled yet)
 
 SwiftUI + CoreBluetooth. **This draft was written without Xcode and has not been

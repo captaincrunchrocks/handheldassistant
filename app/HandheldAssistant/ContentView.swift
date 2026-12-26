@@ -368,6 +368,8 @@ struct DeviceView: View {
                 .disabled(!display.connected)
             }
 
+            UpdatesSection(display: display, updater: model.updater)
+
             Section("Hub & Claude") {
                 LabeledContent("Hub URL") {
                     TextField("http://raspberrypi.local:8787/", text: $model.hubURL)

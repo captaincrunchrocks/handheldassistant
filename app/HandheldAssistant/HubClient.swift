@@ -94,6 +94,7 @@ final class AppModel: ObservableObject {
     @Published var recordings: [Recording] = RecordingStore.load()
 
     let display = DisplayLink()
+    lazy var updater = Updater(display: display)
     private var rev = 0
     private var lastScreen = ""          // what the e-ink shows now; push only on change
     private var timer: Timer?

@@ -212,3 +212,28 @@ SwiftUI + CoreBluetooth. Not yet compiled: there's no Xcode in this environment.
 | M7 | App on a phone | Replaces the Pi scripts for one day of real use |
 | M8 | Cases | Both printed, parts fit, buttons work |
 | M9 | Power | Remote: 1 h meeting on the 650 mAh cell measured; display: LiPo life measured |
+
+## Firmware updates
+
+Change the number in `VERSION` and commit. `.github/workflows/release.yml` builds the display
+firmware (one image per panel type), the remote firmware and the iPhone app, and makes a GitHub
+release. The phone app (**Device → Software updates**) or `tools/fw_update.py` reads
+`manifest.json` from the newest release, downloads the image, checks it and sends it to the
+display. The display passes the remote's image on. The iPhone app can't update itself: a new
+`.ipa` is installed from the PC (`app/README.md`).
+
+Service `7a1e0201-…` on both devices:
+
+| Characteristic | Use |
+|---|---|
+| `…0202` write / notify | `begin name=<image> ver=<v> size=<n> sha256=<hex>`, `abort` / `ack <offset>`, `sending <n>`, `press …`, `flashing`, `done`, `err <why>` |
+| `…0203` write without response | `u32 offset` + bytes. Up to 4 KB may be unacknowledged; after 1 s without progress the sender goes back to the last acknowledged offset |
+| `…0204` read | `display-p5 0.4.0;remote 0.4.0` |
+
+Safeguards: the image must be for that device and panel; it is held in PSRAM and its SHA-256
+checked before flash is written; somebody must press the device's button to install; and the
+new firmware must run for 20 s or the bootloader returns to the old one. Images are not signed,
+so whoever can commit to the repository can issue an update.
+
+Both boards use the partition scheme **16M Flash (3MB APP/9.9MB FATFS)**. An update over BLE
+can't change the partitions, so this has to be right in the first install over USB.
