@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS meetings (
   transcript TEXT DEFAULT '', summary TEXT DEFAULT '', decisions TEXT DEFAULT '[]',
   action_task_ids TEXT DEFAULT '[]', action_items TEXT DEFAULT '[]', created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS notes (
-  id TEXT PRIMARY KEY, text TEXT NOT NULL, at TEXT DEFAULT '', source TEXT DEFAULT '',
+  id TEXT PRIMARY KEY, text TEXT NOT NULL, short TEXT DEFAULT '', at TEXT DEFAULT '', source TEXT DEFAULT '',
   created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pins (
   id TEXT PRIMARY KEY, text TEXT NOT NULL, source TEXT DEFAULT '', expires_at TEXT DEFAULT '',
@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS pins (
 CREATE TABLE IF NOT EXISTS clips (
   id TEXT PRIMARY KEY, kind TEXT DEFAULT 'ptt', started_at TEXT DEFAULT '', ended_at TEXT DEFAULT '',
   state TEXT DEFAULT 'waiting', transcript TEXT DEFAULT '', pos INTEGER DEFAULT 0, heard INTEGER DEFAULT 0,
-  reply TEXT DEFAULT '', error TEXT DEFAULT '', tries INTEGER DEFAULT 0, next_try REAL DEFAULT 0);
+  reply TEXT DEFAULT '', error TEXT DEFAULT '', tries INTEGER DEFAULT 0, next_try REAL DEFAULT 0,
+  made TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS tasks_rev ON tasks(rev);
 CREATE INDEX IF NOT EXISTS events_rev ON events(rev);
 CREATE INDEX IF NOT EXISTS events_start ON events(start);
@@ -50,7 +51,7 @@ TABLES = {
     "events": ["title", "start", "end", "location", "notes", "source"],
     "meetings": ["title", "started_at", "ended_at", "transcript", "summary", "decisions", "action_task_ids",
                  "action_items"],
-    "notes": ["text", "at", "source"],          # the user's own: never sent to Claude, no connector tool
+    "notes": ["text", "short", "at", "source"],     # the user's own: no connector tool. short: two lines, when text is longer
     "pins": ["text", "source", "expires_at"],
 }
 
@@ -73,10 +74,10 @@ class Store:
         self.lock = threading.Lock()
         with self.lock:
             self.db.executescript(SCHEMA)
-            # databases made before action items existed
-            cols = {r[1] for r in self.db.execute("PRAGMA table_info(meetings)")}
-            if "action_items" not in cols:
-                self.db.execute("ALTER TABLE meetings ADD COLUMN action_items TEXT DEFAULT '[]'")
+            # databases from before these columns existed
+            for table, col, default in (("meetings", "action_items", "'[]'"), ("notes", "short", "''"), ("clips", "made", "''")):
+                if col not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT {default}")
             self.db.execute("INSERT OR IGNORE INTO meta VALUES ('rev', '0')")
             self.db.commit()
 
@@ -150,6 +151,8 @@ class Store:
         for k in JSON_FIELDS:
             if k in data and not isinstance(data[k], str):
                 data[k] = json.dumps(data[k], ensure_ascii=False)
+        if table == "notes" and "text" in data:
+            data.setdefault("short", "")         # the old two lines no longer fit
         if self.get(table, id_) is None:
             return None
         with self.lock:
@@ -173,6 +176,13 @@ class Store:
             self.db.commit()
         return True
 
+    def put_back(self, table: str, id_: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """Create, or bring back what was deleted under this id, with these fields."""
+        if self.get(table, id_) is None:
+            return self.create(table, {**fields, "id": id_})
+        self.write(f"UPDATE {table} SET deleted = 0 WHERE id = ?", id_)
+        return self.update(table, id_, fields)
+
     def changed_since(self, rev: int) -> dict[str, Any]:
         out: dict[str, Any] = {"rev": self.rev()}
         for t in TABLES:
@@ -184,6 +194,11 @@ class Store:
         return out
 
     # ---- queries ----
+    def notes_without_short(self) -> list[dict[str, Any]]:
+        with self.lock:
+            rows = self.db.execute("SELECT * FROM notes WHERE deleted = 0 AND short = ''").fetchall()
+        return [self._row("notes", r) for r in rows]
+
     def tasks(self, status: str = "open", due_before: str = "") -> list[dict[str, Any]]:
         q = "SELECT * FROM tasks WHERE deleted = 0"
         args: list[Any] = []

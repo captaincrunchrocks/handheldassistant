@@ -1,4 +1,4 @@
-import { U, Clips, Sender, wav, screenText, latestNotes, screenChunks, sortTasks, sha256, saysCode, packPic, dayISO, minuteISO } from './core.js';
+import { U, Clips, Sender, wav, screenText, latestNotes, twoLines, screenChunks, sortTasks, sha256, saysCode, packPic, dayISO, minuteISO } from './core.js';
 import { preview, lockPreview } from './preview.js';
 
 const $ = id => document.getElementById(id);
@@ -89,7 +89,7 @@ async function doSendClips() {
       }
       c.prog = '';
       if (s.state === 'done') done = true; else waiting = true;
-      Object.assign(c, { kind: s.kind === 'note' ? 'note' : c.kind, hub: s.state, text: s.transcript || '', reply: s.reply || '', error: s.error || '', retry: s.retry });
+      Object.assign(c, { kind: s.kind === 'note' ? 'note' : c.kind, hub: s.state, text: s.transcript || '', reply: s.reply || '', to: s.to, error: s.error || '', retry: s.retry });
       if (c.kind === 'code' && s.state === 'done') { await tryCode(c); continue; }
       if (was !== JSON.stringify([c.hub, c.text, c.reply, c.error])) await keep({});
     } catch (e) {
@@ -118,6 +118,23 @@ async function tryCode(c) {
   }
   refresh();
 }
+// Puts a recording in the tasks, the calendar or the notes instead. The hub does it, so it needs a signal.
+const PLACES = { tasks: 'Tasks', events: 'Calendar', notes: 'Notes' };
+async function moveClip(c, to) {
+  if (moving) return;
+  moving = c.id; movingTo = to; renderClips();
+  try {
+    await refresh();                                                     // an edited note goes first
+    const s = await api(`api/clips/${c.hid}/to`, { method: 'POST', body: JSON.stringify({ to }), headers: { 'Content-Type': 'application/json' }, ms: 90000 });
+    Object.assign(c, { kind: s.kind, reply: s.reply, to: s.to });
+    if (clips.includes(c)) await db('clips', 'readwrite', st => st.put({ ...c, prog: undefined }));
+    toast(s.reply); await refresh();
+  } catch (e) { toast('Not moved: ' + (e.status === 404 ? 'the hub no longer has its text' : e.status === 503 ? 'Claude could not be used. Try again later' : e.message)); }
+  moving = null; renderClips();
+}
+const places = c => hubOn() && remoteData.movesOk && c.hub === 'done' && c.text && c.kind !== 'code' ? el('div', { className: 'places', role: 'group', ariaLabel: 'Put this in' },
+  ...Object.entries(PLACES).map(([k, t]) => el('button', { textContent: moving === c.id && movingTo === k ? 'Moving' : t, className: (c.to || []).includes(k) ? 'main' : '', ariaPressed: String((c.to || []).includes(k)), disabled: !!moving, onclick: () => moveClip(c, k) }))) : null;
+let moving = null, movingTo = '';
 async function resend(c) {
   Object.assign(c, { hid: c.hid || uid(), auto: true, again: true, error: '' }); asks = 0;
   await db('clips', 'readwrite', s => s.put(c));
@@ -175,7 +192,7 @@ async function doRefresh() {
     let s = await api('api/sync?since=' + remoteData.rev);
     if (s.rev < remoteData.rev || s.notes && !remoteData.notesOk && remoteData.rev) { remoteData.rev = 0; s = await api('api/sync?since=0'); }      // another or restored database
     if (!remoteData.rev) remoteData = { ...none(), screen: remoteData.screen };
-    remoteData.notesOk = !!s.notes; remoteData.codesOk = !!s.codes;
+    remoteData.notesOk = !!s.notes; remoteData.codesOk = !!s.codes; remoteData.movesOk = !!s.moves;
     for (const k of ['tasks', 'events', 'meetings', 'notes']) {
       const m = new Map(remoteData[k].map(x => [x.id, x]));
       for (const x of s[k] || []) x.deleted ? m.delete(x.id) : m.set(x.id, x);
@@ -411,12 +428,13 @@ function renderLists() {
 // Notes have their own page: written down as they are, no Claude. A spoken one shares its id with its recording.
 const clipOf = n => clips.find(c => c.hid === n.id);
 let noteEdit = null;
+const full = new Set();                                                   // notes shown whole
 function renderNotes() {
   const l = [...data().notes].sort((a, b) => new Date(b.at) - new Date(a.at)), old = hubOn() && hubOk && !remoteData.notesOk;
   $('noteold').hidden = !old;
   const wait = clips.filter(c => c.kind === 'note' && !l.some(n => n.id === c.hid)).sort((a, b) => b.start - a.start);
   const state = c => c.prog || c.error || (!hubOn() ? 'Kept as audio. It becomes text once the hub is set up.' : old ? "Waiting for the hub's update" : c.hub === 'done' ? c.reply : c.hub === 'waiting' ? 'Being turned into text' : hubOk ? 'Waiting to be sent' : 'Waiting for a signal');
-  const key = JSON.stringify([l, playing, clips.map(c => c.hid), open, wait.map(c => [c.id, state(c)]), noteEdit]);
+  const key = JSON.stringify([l, playing, clips.map(c => [c.hid, c.to]), moving, remoteData.movesOk, [...full], open, wait.map(c => [c.id, state(c)]), noteEdit]);
   if (key === renderNotes.key) return;
   renderNotes.key = key;
   $('savenote').textContent = noteEdit ? 'Save changes' : 'Save note'; $('cancelnote').hidden = !noteEdit;
@@ -432,7 +450,9 @@ function renderNotes() {
     c ? el('button', { className: 'plain', textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }) : null,
     el('button', { className: 'plain', textContent: 'Edit', onclick: () => { noteEdit = n.id; $('note').value = n.text; $('note').focus(); render(); } }),
     el('button', { className: 'plain', textContent: 'Delete', onclick: () => removeNote(n) }),
-    el('p', { dir: 'auto', style: 'flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere', textContent: n.text }),
+    el('p', { dir: 'auto', style: 'flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere', textContent: full.has(n.id) ? n.text : n.short || twoLines(n.text) }),
+    n.text.trim() !== (n.short || twoLines(n.text)) ? el('button', { className: 'plain', textContent: full.has(n.id) ? 'Show less' : 'Show all', onclick: () => { full.delete(n.id) || full.add(n.id); render(); } }) : null,
+    c ? places(c) : null,
     c && playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null); }) : waiting.length ? [] : [empty('No notes yet')]);
 }
 async function removeNote(n) {                         // with its recording; Undo brings back the text
@@ -441,12 +461,12 @@ async function removeNote(n) {                         // with its recording; Un
   await change('notes', n.id, 'DELETE');
   if (c && playing === c.id) playing = null;
   if (c) await eraseClip(c);
-  toast('Note deleted', 'Undo', () => change('notes', null, 'POST', { text: n.text, at: n.at, source: n.source }));
+  toast('Note deleted', 'Undo', () => change('notes', null, 'POST', { text: n.text, short: n.short, at: n.at, source: n.source }));
 }
 async function saveNote() {
   const text = $('note').value.trim();
   if (!text) return $('note').focus();
-  if (noteEdit) await change('notes', noteEdit, 'PATCH', { text }); else await change('notes', null, 'POST', { text, at: new Date().toISOString(), source: 'app' });
+  if (noteEdit) await change('notes', noteEdit, 'PATCH', { text, short: '' }); else await change('notes', null, 'POST', { text, at: new Date().toISOString(), source: 'app' });
   noteEdit = null; $('note').value = ''; render();
 }
 function edit(k, x) {
@@ -549,6 +569,7 @@ function renderFw() {
 let playing = null, playURL = '';
 function renderClips() {
   renderNotes();
+  $('moveold').hidden = !(hubOn() && hubOk && !remoteData.movesOk);
   const own = new Set(data().notes.map(n => n.id)), l = clips.filter(c => c.kind !== 'note' && !own.has(c.hid)).sort((a, b) => b.start - a.start);
   $('clips').replaceChildren(...l.length ? l.map(c => el('li', { style: 'flex-wrap:wrap;padding-block:10px' },
     el('span', { className: 't' }, { ptt: 'Voice command', code: 'Lock code' }[c.kind] || 'Meeting', el('small', { textContent: `${when(minuteISO(new Date(c.start)))} · ${mmss(c.packets * 0.02)}` })),
@@ -557,6 +578,7 @@ function renderClips() {
     playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null,
     c.text ? el('p', { dir: 'auto', style: 'flex-basis:100%;margin:6px 0 0', textContent: c.text }) : null,
     c.reply ? el('p', { dir: 'auto', style: 'flex-basis:100%;margin:4px 0 0;font-weight:600', textContent: c.reply }) : null,
+    places(c),
     !hubOn() || c.hub === 'done' ? null : el('span', { style: 'flex-basis:100%;display:flex;align-items:center;justify-content:space-between;gap:10px' },
       el('small', { className: 'dim', textContent: c.prog || (c.error ? c.error + (c.auto && c.retry ? '. The hub tries again by itself.' : '') : !c.auto ? '' : c.hub === 'waiting' ? 'On the hub, being turned into text' : hubOk ? 'Waiting to be sent' : 'Waiting for a signal') }),
       !c.auto || c.error ? el('button', { textContent: c.error ? 'Try again' : 'Send to hub', onclick: () => resend(c) }) : null)))

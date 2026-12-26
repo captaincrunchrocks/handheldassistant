@@ -6,6 +6,7 @@ The audio is deleted here once it has been turned into tasks; the phone keeps it
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -63,12 +64,21 @@ def decode(packets: bytes, expect: int | None) -> tuple[bytes, int | None]:
     return b"".join(out), expect
 
 
+def made(r: dict, id_: str) -> list[list[str]]:
+    """What a recording became: [table, id] each. So it can be moved elsewhere later."""
+    return ([["tasks", t["id"]] for t in r["tasks_added"]] + [["events", e["id"]] for e in r["events_added"]]
+            + ([["meetings", r["meeting"]["id"]]] if r["meeting"] else []) + ([["notes", id_]] if r.get("note") else []))
+
+
 class Clips:
     MAX_PART = 2_000_000
     MAX_PARTS = 600                     # about 10 h
     TRIES = 12                          # over about 6 h; then it waits for "Try again" or a restart of the hub
 
-    def __init__(self, store, folder: str, ingest):
+    def __init__(self, store, folder: str, ingest, idle=None):
+        """idle: called when no recording is waiting; True when it did something."""
+        self.idle = idle
+        self.moving = threading.Lock()
         self.store, self.folder, self.ingest = store, folder, ingest
         self.wake = threading.Event()
         os.makedirs(folder, exist_ok=True)
@@ -90,7 +100,8 @@ class Clips:
         r = self.store.read("SELECT * FROM clips WHERE id = ?", id_)
         if not r:
             return {"id": id_, "state": "new", "parts": self.parts(id_)}
-        return {**{k: r[k] for k in ("id", "kind", "state", "transcript", "reply", "error")}, "retry": r["tries"] < self.TRIES}
+        return {**{k: r[k] for k in ("id", "kind", "state", "transcript", "reply", "error")}, "retry": r["tries"] < self.TRIES,
+                "to": sorted({t for t, _ in json.loads(r["made"] or "[]")} & {"tasks", "events", "notes"})}
 
     def put(self, id_: str, n: int, body: bytes) -> None:
         if not 0 <= n < self.MAX_PARTS or not body or len(body) > self.MAX_PART or len(body) % PKT:
@@ -160,8 +171,8 @@ class Clips:
             if c["state"] != "waiting":
                 return True             # deleted on the phone meanwhile
             r = self.ingest(c["transcript"], c["kind"], c["started_at"], c["ended_at"], id_)
-            self.store.write("UPDATE clips SET state = 'done', kind = ?, reply = ?, error = '' WHERE id = ? AND state = 'waiting'",
-                             "note" if r.get("note") else c["kind"], r["reply"], id_)
+            self.store.write("UPDATE clips SET state = 'done', kind = ?, reply = ?, made = ?, error = '' WHERE id = ? AND state = 'waiting'",
+                             "note" if r.get("note") else c["kind"], r["reply"], json.dumps(made(r, id_)), id_)
             shutil.rmtree(self._dir(id_), ignore_errors=True)
         except Exception as e:          # keep the recording and try again later
             log.warning("recording %s: %s: %s", id_, type(e).__name__, e)
@@ -175,7 +186,7 @@ class Clips:
         while True:
             self.wake.clear()
             try:
-                while self.step():
+                while self.step() or (self.idle and self.idle()):
                     pass
             except Exception:
                 log.exception("recordings")

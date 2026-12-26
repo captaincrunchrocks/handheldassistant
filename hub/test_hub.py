@@ -206,6 +206,64 @@ async def recordings(c):
     check(app.store.get("notes", "t1")["text"] == "zebra two", "typed notes can be added and changed")
     check("zebra" not in json.dumps(app.search("zebra")) and "zebra" not in json.dumps(app.get_screen()), "Claude's tools don't show notes")
 
+    # a recording put somewhere else
+    ex, live = app.ex, lambda t: [x for x in app.store.changed_since(0)[t] if not x["deleted"]]
+    text = "Garden shed: " + "the lights need their own switch " * 6
+    seen = []
+    def pick(t, kind, tz, tasks, events, now, only=""):
+        seen.append((t, only))
+        return {"add_tasks": [{"title": "Fix the lights"}] if only in ("", "tasks") else [],
+                "add_events": [{"title": "Shed visit", "start": ""}] if only == "events" else [], "reply": "ok"}
+    app.ex.extract, app.ex.ready = pick, lambda: True
+    app.stt.transcribe_piece = lambda wav: text
+    await c.put("/api/clips/m1/0", headers=H, content=parts[0])
+    await c.post("/api/clips/m1", headers=H, json={"parts": 1, "kind": "ptt", "started_at": "2026-12-20T21:30:00.000Z"})
+    app.clips.step()
+    to = lambda i, t: c.post(f"/api/clips/{i}/to", headers=H, json={"to": t})
+    check((await c.get("/api/clips/m1", headers=H)).json()["to"] == ["tasks"], "a recording says where it went")
+    check((await c.post("/api/clips/m1/to", json={"to": "notes"})).status_code == 401, "moving needs the token")
+    check((await to("m1", "pins")).status_code == 400 and (await to("nope", "notes")).status_code == 404, "bad places and unknown recordings are refused")
+    r = (await to("m1", "notes")).json()
+    check(r["to"] == ["notes"] and r["kind"] == "note" and app.store.get("notes", "m1")["text"] == text.strip(), "task to note, with the full text")
+    check(not any(t["title"] == "Fix the lights" for t in live("tasks")), "the task is taken back")
+    def down(*a, **k): raise RuntimeError("Claude answered 500")
+    app.ex.extract = down
+    check((await to("m1", "events")).status_code == 503 and not app.store.get("notes", "m1")["deleted"], "when Claude fails nothing is lost")
+    app.ex.extract = pick
+    app.store.update("notes", "m1", {"text": "Corrected by hand"})
+    r = (await to("m1", "events")).json()
+    e = [x for x in live("events") if x["title"] == "Shed visit"]
+    check(r["to"] == ["events"] and seen[-1] == ("Corrected by hand", "events") and e[0]["start"] == "2026-12-20", "note to calendar, on the day it was said")
+    check(app.store.get("notes", "m1")["deleted"], "the note is taken back")
+    n = len(seen)
+    await to("m1", "events")
+    check(len(seen) == n and len([x for x in live("events") if x["title"] == "Shed visit"]) == 1, "asking twice changes nothing")
+    await to("m1", "notes")
+    check(not app.store.get("notes", "m1")["deleted"] and not any(x["title"] == "Shed visit" for x in live("events")), "and back to notes")
+    app.store.write("INSERT INTO clips (id, kind, state, transcript, made) VALUES ('m2', 'meeting', 'done', 'long talk', ?)",
+                    json.dumps([["meetings", app.store.create("meetings", {"title": "Review", "summary": "Two walls move", "decisions": ["Start in May"]})["id"]]]))
+    r = (await to("m2", "notes")).json()
+    check(r["kind"] == "meeting" and app.store.get("notes", "m2n")["text"] == "Review\nTwo walls move\nStart in May", "a meeting's notes can go to notes too")
+    app.store.write("INSERT INTO clips (id, kind, state, transcript) VALUES ('m3', 'ptt', 'done', 'from before')")
+    check("still there" in (await to("m3", "tasks")).json()["reply"], "for a recording from before the update it says what it can't take back")
+
+    # two lines
+    app._later.clear()
+    asked = []
+    app.ex.shorten = lambda t: asked.append(t) or "Garden shed: lights"
+    app.store.update("notes", "m1", {"text": text})
+    while app._shorten_one(): pass
+    x = app.store.get("notes", "m1")
+    check(x["short"] == "Garden shed: lights" and x["text"] == text and len(asked) == 2 and "Two walls move" in asked[1] + asked[0], "a long note gets two lines and keeps its text; short ones never go to Claude")
+    app.store.update("notes", "m1", {"text": text + "more"})
+    check(app.store.get("notes", "m1")["short"] == "", "a changed note loses its old two lines")
+    def no(t): asked.append(t); raise RuntimeError("no credit")
+    app.ex.shorten = no
+    app._shorten_one()
+    check(app._shorten_one() is False and len(asked) == 3, "a failure is not repeated at once")
+    r = ex.apply(app.store, {"add_tasks": [{"title": "word " * 40}]}, "ptt", "", "voice")["tasks_added"][0]
+    check(len(r["title"]) <= 75 and r["notes"].startswith("word word"), "a long title is cut and kept in the details")
+
     long = f"{tmp}/long.wav"                                              # 25 min of noise, quiet at 9:45
     noise = os.urandom(32000 * 5)
     with wave.open(long, "wb") as w:

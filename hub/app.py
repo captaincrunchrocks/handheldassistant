@@ -17,9 +17,12 @@ install.sh does all of this on a Raspberry Pi, with a public HTTPS address. See 
 from __future__ import annotations
 
 import hmac
+import json
+import logging
 import os
 import re
 import tempfile
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -35,6 +38,8 @@ import extract as ex
 import stt
 from clips import Clips
 from store import Store, now_utc
+
+log = logging.getLogger("hub")
 
 TZ = os.environ.get("HUB_TZ", "UTC")
 TOKEN = os.environ.get("HUB_TOKEN", "")
@@ -54,7 +59,8 @@ mcp = MCPServer(
         "Personal to-do list, calendar and meeting notes shared with the user's e-ink "
         "desk display and voice remote. Times are local to the hub's time zone "
         f"({TZ}), written as ISO 8601 without an offset. Use pin_to_screen to show the "
-        "user something on the display (a reminder, a summary, a heads-up); keep pins "
+        "user something on the display (a reminder, a summary, a heads-up). Keep task titles, "
+        "event titles and summaries to two short lines, under 75 characters. Keep pins "
         "short, they appear on a 648x480 black-and-white screen. Ask before deleting. "
         "The user's own notes are kept apart and can't be read here."
     ),
@@ -224,7 +230,8 @@ async def sync(request: Request):
     if not authed(request):
         return deny()
     since = int(request.query_params.get("since", "0"))
-    return JSONResponse({**store.changed_since(since), "codes": True})       # codes: recordings of kind "code" are understood
+    return JSONResponse({**store.changed_since(since), "codes": True, "moves": True})
+    # codes: recordings of kind "code" are understood; moves: /api/clips/{id}/to is there
 
 
 @mcp.custom_route("/api/screen", methods=["GET"])
@@ -243,7 +250,10 @@ async def create(request: Request):
         return JSONResponse({"error": "unknown table"}, status_code=404)
     body = await request.json()
     body.setdefault("source", "app")
-    return JSONResponse(store.create(table, body), status_code=201)
+    row = store.create(table, body)
+    if table == "notes":
+        clips.wake.set()                 # it may need shortening
+    return JSONResponse(row, status_code=201)
 
 
 @mcp.custom_route("/api/{table}/{id}", methods=["PATCH", "DELETE"])
@@ -291,6 +301,22 @@ async def clip(request: Request):
         return JSONResponse({"error": str(e)}, status_code=400)
 
 
+@mcp.custom_route("/api/clips/{id}/to", methods=["POST"])
+async def clip_to(request: Request):
+    """Body: {"to": "tasks"|"events"|"notes"}. Puts a finished recording where the user wants it."""
+    if not authed(request):
+        return deny()
+    to = (await request.json()).get("to")
+    if to not in ("tasks", "events", "notes"):
+        return JSONResponse({"error": "unknown place"}, status_code=400)
+    try:
+        return JSONResponse(await run_in_threadpool(_move, request.path_params["id"], to))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    except RuntimeError as e:            # nothing was changed
+        return JSONResponse({"error": str(e)}, status_code=503)
+
+
 @mcp.custom_route("/api/clips/{id}/{n}", methods=["PUT"])
 async def clip_part(request: Request):
     """Part n (from 0) of a recording: whole 166-byte audio packets, 2 MB at most."""
@@ -334,7 +360,7 @@ async def audio(request: Request):
 
 
 # Speech that starts with "note" (or نوت, ملاحظة, ملحوظة), also after a few words such as "please add a" or
-# "عايز أكتب", is written down as it is and never goes to Claude.
+# "عايز أكتب", is written down as it is. Claude only shortens a long one (_shorten_one).
 _SEP = r"[\s.,:;،؛!\-–—\"“”\u064b-\u0652]"
 NOTE = re.compile(
     _SEP + r"*(?:(?:please|can|could|you|i|want|wanna|need|would|like|to|let|me|add|take|make|save|record|write|create|down|"
@@ -358,26 +384,111 @@ def _ingest(text: str, kind: str, started_at: str = "", ended_at: str = "", id_:
     if not text.strip():
         return {"transcript": text, "reply": "Didn't catch anything", "tasks_added": [], "tasks_done": [],
                 "events_added": [], "meeting": None}
-    if not ex.ready():
-        raise RuntimeError("The Claude key is missing on the hub")
-    # "Tomorrow" counts from when it was said, not from when the phone found a signal.
-    try:
-        said = datetime.fromisoformat(started_at).astimezone(ZoneInfo(TZ))
-    except ValueError:
-        said = datetime.now(ZoneInfo(TZ))
-    try:
-        result = ex.extract(text, kind, TZ, store.tasks("open"),
-                            store.events(said.date().isoformat(), (said.date() + timedelta(days=14)).isoformat()), now=said)
-    except ex.anthropic.APIStatusError as e:
-        raise RuntimeError(f"Claude answered {e.status_code}" + {
-            400: ": check credit and data retention in the Claude Console", 401: ": the key was refused",
-            403: ": the key was refused", 429: ": too many requests"}.get(e.status_code, "")) from e
+    result = _extract(text, kind, started_at)
     return {"transcript": text,
             **ex.apply(store, result, kind, text, source="voice" if kind == "ptt" else "meeting",
                        started_at=started_at, ended_at=ended_at)}
 
 
-clips = Clips(store, os.path.join(os.path.dirname(os.path.abspath(os.environ.get("HUB_DB", "hub.db"))), "clips"), _ingest)
+def _said(started_at: str) -> datetime:
+    # "Tomorrow" counts from when it was said, not from when the phone found a signal.
+    try:
+        return datetime.fromisoformat(started_at).astimezone(ZoneInfo(TZ))
+    except ValueError:
+        return datetime.now(ZoneInfo(TZ))
+
+
+def _extract(text: str, kind: str, started_at: str, **more) -> dict:
+    if not ex.ready():
+        raise RuntimeError("The Claude key is missing on the hub")
+    said = _said(started_at)
+    try:
+        return ex.extract(text, kind, TZ, store.tasks("open"),
+                          store.events(said.date().isoformat(), (said.date() + timedelta(days=14)).isoformat()), now=said, **more)
+    except ex.anthropic.APIStatusError as e:
+        raise RuntimeError(f"Claude answered {e.status_code}" + {
+            400: ": check credit and data retention in the Claude Console", 401: ": the key was refused",
+            403: ": the key was refused", 429: ": too many requests"}.get(e.status_code, "")) from e
+    except ex.anthropic.APIConnectionError as e:
+        raise RuntimeError("Claude could not be reached") from e
+
+
+def _move(id_: str, to: str) -> dict:
+    """Puts a finished recording in the tasks, the calendar or the notes, and takes back what it had
+    become before. A meeting's own notes stay. A task that is already done stays too."""
+    with clips.moving:
+        c = store.read("SELECT * FROM clips WHERE id = ? AND state = 'done' AND kind != 'code'", id_)
+        if not c or not c["transcript"].strip():
+            raise ValueError("no text for this recording")
+        meeting = c["kind"] == "meeting"
+        before = json.loads(c["made"] or ("[]" if c["kind"] != "note" else json.dumps([["notes", id_]])))
+        there = [store.get(t, i) or {"deleted": True} for t, i in before if t == to]
+        if {t for t, _ in before} - {"meetings"} == {to} and not all(x["deleted"] for x in there):
+            return clips.get(id_)        # it is there already
+        nid = id_ + "n" if meeting else id_
+        note = store.get("notes", nid)
+        if note and not note["deleted"] and ["notes", nid] in before:
+            text = note["text"]          # with the user's own corrections
+        else:
+            start = NOTE.match(c["transcript"])
+            text = c["transcript"][start.end() if start else 0:].strip() or c["transcript"].strip()
+        # The new place first: Claude can fail, and then nothing may be lost.
+        if to == "notes":
+            m = next((store.get("meetings", i) for t, i in before if t == "meetings"), None)
+            if m:
+                text = "\n".join(x for x in (m["title"], m["summary"], *m["decisions"]) if x) or text
+            store.put_back("notes", nid, {"text": text, "at": c["started_at"] or now_utc(), "source": "voice"})
+            new, reply = [["notes", nid]], "Moved to notes"
+        else:
+            try:
+                result = _extract(text, "meeting" if meeting else "ptt", c["started_at"], only=to)
+            except ValueError as e:
+                raise RuntimeError("Claude's answer could not be read") from e
+            day = {"start": _said(c["started_at"]).date().isoformat()} if to == "events" else {}
+            rows = [{**x, **({} if x.get("start") else day)} for x in result.get("add_" + to, []) if x.get("title")]
+            r = ex.apply(store, {"add_" + to: rows or [{"title": text, **day}]}, "ptt", text, source="voice")
+            new = [["tasks", x["id"]] for x in r["tasks_added"]] + [["events", x["id"]] for x in r["events_added"]]
+            reply = "Moved to " + ("tasks" if to == "tasks" else "the calendar")
+        for t, i in before:
+            row = store.get(t, i)
+            if t != "meetings" and [t, i] not in new and row and not row["deleted"] and not row.get("done"):
+                store.delete(t, i)
+        if not c["made"] and c["kind"] == "ptt":     # from before this was kept
+            reply += ". What it had become before is still there too"
+        store.write("UPDATE clips SET made = ?, reply = ?, kind = ? WHERE id = ?",
+                    json.dumps([x for x in before if x[0] == "meetings"] + new), reply,
+                    "meeting" if meeting else "note" if to == "notes" else "ptt", id_)
+        clips.wake.set()
+        return clips.get(id_)
+
+
+_later: dict[str, tuple[str, float]] = {}      # notes that could not be shortened: the text, and when to try again
+
+
+def _shorten_one() -> bool:
+    """Gives one long note its two lines. Claude sees the note's text for this and nothing else."""
+    if not ex.ready():
+        return False
+    for n in store.notes_without_short():
+        if not ex.is_long(n["text"]):
+            continue
+        text, at = _later.get(n["id"], ("", 0))
+        if text == n["text"] and time.time() < at:
+            continue
+        try:
+            short = ex.shorten(n["text"])
+        except Exception as e:           # the phone and the display cut the text meanwhile
+            log.warning("note %s not shortened: %s", n["id"], type(e).__name__)
+            _later[n["id"]] = (n["text"], time.time() + 1800)
+            return True
+        now = store.get("notes", n["id"])
+        if now and not now["deleted"] and now["text"] == n["text"]:
+            store.update("notes", n["id"], {"short": short})
+        return True
+    return False
+
+
+clips = Clips(store, os.path.join(os.path.dirname(os.path.abspath(os.environ.get("HUB_DB", "hub.db"))), "clips"), _ingest, _shorten_one)
 
 
 class McpKey:

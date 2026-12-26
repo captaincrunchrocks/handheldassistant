@@ -20,7 +20,8 @@ const wait = async (f, w) => { for (let i = 0; i < 150; i++) { if (await f()) re
   const py = spawn(process.env.HUB_PYTHON || 'python3', ['-B', '-c', `
 import app, uvicorn
 app.ex.ready = lambda: True
-app.ex.extract = lambda text, *a, **k: {"add_tasks": [{"title": "Call Karim", "due": ""}], "complete_task_ids": [], "add_events": [], "reply": "Added: Call Karim"}
+app.ex.shorten = lambda t: "Short: " + t[:20]
+app.ex.extract = lambda text, *a, only="", **k: {"add_tasks": [{"title": "Call Karim", "due": ""}] if only != "events" else [], "complete_task_ids": [], "add_events": [{"title": "Visit Karim", "start": "2030-01-01T10:00"}] if only == "events" else [], "reply": "Added: Call Karim"}
 app.clips.start(); uvicorn.run(app.build_app(), host="127.0.0.1", port=${port}, log_level="warning")`],
     { cwd: path.join(root, 'hub'), stdio: 'inherit', env: { ...process.env, HUB_TOKEN: TOKEN, HUB_MCP_SECRET: 's'.repeat(30), HUB_DB: tmp + '/hub.db', HUB_WEB_ORIGIN: me, STT_KEY: 'k', STT_URL: me + '/v1' } });
   const api = async (p, method, body) => (await fetch(hub + '/api/' + p, { method, headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json();
@@ -120,6 +121,19 @@ app.clips.start(); uvicorn.run(app.build_app(), host="127.0.0.1", port=${port}, 
     await api('tasks', 'POST', { title: 'Meant as a note', notes: 'with a detail' }); await p.evaluate(() => dispatchEvent(new Event('online'))); await p.click('nav [data-v=today]'); await wait(() => has('Meant as a note'), 'a task to turn into a note');
     ok(await p.isHidden('#tonote'), 'no Move to notes before a task is chosen'); await p.click('#tasks button:has-text("Meant as a note")'); await shot('tonote'); await p.click('#tonote');
     await wait(async () => { const s = await api('sync?since=0'); return s.notes.some(n => !n.deleted && n.text === 'Meant as a note\nwith a detail') && !s.tasks.some(t => !t.deleted && t.title === 'Meant as a note'); }, 'it becomes a note and leaves the tasks');
+    // a recording put somewhere else, there and back
+    const live = async k => (await api('sync?since=0'))[k].filter(x => !x.deleted), rec = p.locator('#clips li', { hasText: 'Added: Call Karim' }).last();
+    await p.click('nav [data-v=recordings]'); ok(await rec.locator('.places [aria-pressed=true]').textContent() === 'Tasks', 'a recording shows where it went'); await shot('places');
+    await rec.locator('.places button:text("Calendar")').click();
+    await wait(async () => (await live('events')).some(e => e.title === 'Visit Karim') && !(await live('tasks')).some(t => t.title === 'Call Karim'), 'moved from the tasks to the calendar');
+    const rec2 = p.locator('#clips li', { hasText: 'Moved to the calendar' }); await wait(async () => await rec2.count() === 1 && await rec2.locator('.places button:text("Notes")').isEnabled(), 'the page says so');
+    await rec2.locator('.places button:text("Notes")').click(); await wait(async () => await rec2.count() === 0 && !(await live('events')).some(e => e.title === 'Visit Karim'), 'and then to the notes');
+    await p.click('nav [data-v=notes]'); const n0 = p.locator('#notelist li', { has: p.locator('.places') }).filter({ hasText: 'Karim' }); await wait(async () => await n0.count() === 1, 'the note can be moved on');
+    await n0.locator('.places button:text("Tasks")').click(); await wait(async () => (await live('tasks')).some(t => t.title === 'Call Karim'), 'and back to the tasks');
+    const story = 'The long story of the shed lights '.repeat(8).trim();
+    await p.click('nav [data-v=notes]'); await p.fill('#note', story); await p.click('#savenote'); ok(/…$/.test(await p.locator('#notelist li', { hasText: 'long story' }).locator('p').textContent()), 'a long note is cut to two lines at once');
+    await wait(async () => { await p.evaluate(() => dispatchEvent(new Event('online'))); return await p.locator('#notelist p', { hasText: 'Short: ' }).count() === 1; }, 'then gets its short version'); await shot('short');
+    await p.click('#notelist button:text("Show all")'); ok(await p.locator('#notelist p', { hasText: story }).count() === 1, 'the full text is still there');
     ok(!errs.length, 'no page errors ' + errs.join(' | '));
   } finally { await b.close(); srv.close(); py.kill(); }
 })().catch(e => { console.error(e); process.exit(1); });

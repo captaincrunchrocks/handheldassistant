@@ -26,6 +26,7 @@ button:disabled{opacity:.45}.main{background:var(--fill);color:#fff}.stop{backgr
 :focus-visible{outline:3px solid #4d8fdd;outline-offset:2px}
 input,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:8px 11px;-webkit-appearance:none;appearance:none}
 label{display:block;font-size:14px;color:var(--dim)}label input{margin-top:3px}
+.places{display:flex;gap:8px;flex-basis:100%;margin-top:8px}.places button{flex:1;padding:8px 4px}
 .row{display:flex;gap:9px;align-items:end;flex-wrap:wrap;margin-top:10px}.row>*{flex:1 1 90px}
 .box{width:26px;height:26px;border:2px solid var(--dim);border-radius:7px}
 .time{font-weight:650;color:var(--blue);width:56px;flex:none;font-variant-numeric:tabular-nums;font-size:15px}
@@ -70,7 +71,7 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
  <div class="head"><h1>Notes</h1><button class="pill link"></button></div>
  <form class="card" id="noteform"><label for="note">New note</label><textarea id="note" rows="3" dir="auto" style="margin-top:3px;resize:vertical"></textarea>
   <div class="row"><button class="main" id="savenote"></button><button type="button" id="recnote"></button><button type="button" id="cancelnote" hidden>Cancel</button></div></form>
- <p class="dim" style="margin:10px 2px 16px">Type it, or tap Record note and talk to the remote. You can also hold the remote's button and start with "note" or "ملاحظة". Notes are only written down: they don't become tasks and Claude can't see them.</p>
+ <p class="dim" style="margin:10px 2px 16px">Type it, or tap Record note and talk to the remote. You can also hold the remote's button and start with "note" or "ملاحظة". Notes don't become tasks, and Claude can't look them up in a chat. A long note is sent to Claude once, only to make its two-line version; the full text stays under Show all.</p>
  <p class="dim warn" id="noteold" hidden style="margin:0 2px 16px">The hub on the Pi needs its update for notes. They are kept on this phone until then.</p>
  <ul id="notelist"></ul>
 </section>
@@ -79,6 +80,8 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
  <div class="head"><h1>Recordings</h1><button class="pill link"></button></div>
  <button class="main wide" id="meet"></button>
  <p class="dim" style="margin:10px 2px 16px">Or use the remote: hold its button to talk, tap it for a meeting. What you say becomes tasks and events; start with "note" to make a note instead. Keep this page open with the screen on. If you leave it, the display keeps about 8 minutes and sends them when you come back.</p>
+ <p class="dim" style="margin:0 2px 16px">Under each recording, tap Tasks, Calendar or Notes to put it there instead.</p>
+ <p class="dim warn" id="moveold" hidden style="margin:0 2px 16px">The hub on the Pi needs its update before a recording can be moved.</p>
  <ul id="clips"></ul>
  <div id="meetings"></div>
 </section>

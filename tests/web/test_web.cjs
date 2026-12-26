@@ -149,7 +149,7 @@ function fake() {
     const n = [{ at: at.toISOString(), text: ' older\n note ' }, { at: new Date(+at + 36e5).toISOString(), text: 'خ'.repeat(600) }];
     const many = latestNotes(Array.from({ length: 40 }, (_, i) => ({ at: new Date(i).toISOString(), text: 'خ'.repeat(600) })));
     return [screenText([], [], '', at, latestNotes(n)).split('\n').filter(l => l[0] === 'S'), new TextEncoder().encode(screenText([], [], '', at, many)).length]; });
-  ok(nt[0].length === 2 && nt[0][0] === 'S Sat 26 Dec 10:05\t' + 'خ'.repeat(500) + '…' && nt[0][1] === 'S Sat 26 Dec 09:05\tolder note', 'latest notes: newest first, long ones cut');
+  ok(nt[0].length === 2 && nt[0][0] === 'S Sat 26 Dec 10:05\t' + 'خ'.repeat(74) + '…' && nt[0][1] === 'S Sat 26 Dec 09:05\tolder note', 'latest notes: newest first, long ones cut to two lines');
   ok(nt[1] < 13000, `notes leave room for the rest on the display (${nt[1]} bytes)`);
   const q = await ctx.newPage(); await q.goto(url); ok(await q.isVisible('#nobt'), 'without Bluetooth it points to Bluefy');
   const real = errs.filter(e => !/ERR_FAILED/.test(e)); ok(!real.length, 'no page errors ' + real.join(' | '));

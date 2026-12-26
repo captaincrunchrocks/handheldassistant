@@ -142,9 +142,14 @@ export function packPic(grey, w, h, cut) {
   return o;
 }
 // The latest notes for the display, newest first.
-export const latestNotes = (notes, count = 12) => [...notes].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, count).map(({ at, text }) => {
+// Two lines of the display. The hub's own short version is better; this is for until it is there.
+export function twoLines(text, n = 75) {
+  const t = String(text).replace(/\s+/g, ' ').trim();
+  return t.length <= n ? t : t.slice(0, n - 1).replace(/\s+\S*$/, '').replace(/[\s.,;:،؛]+$/, '') + '…';
+}
+export const latestNotes = (notes, count = 12) => [...notes].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, count).map(({ at, text, short }) => {
   const d = new Date(at);
-  return { text, when: d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' ' + minuteISO(d).slice(11) };
+  return { text: short || twoLines(text), when: d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' ' + minuteISO(d).slice(11) };
 });
 export function screenChunks(text, size = 176) {              // text, or the bytes of a picture
   const pic = typeof text !== 'string', b = pic ? text : new TextEncoder().encode(text), out = [];

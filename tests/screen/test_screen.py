@@ -51,6 +51,9 @@ print("note pages start at", seen); f += seen != sorted(set(seen)) or len(seen) 
 L.pages.restype = ctypes.c_char_p
 for sec, at, want in ((1, 0, 'page 1 / 2'), (2, 0, 'page 1 / 4'), (2, 3, 'page 3 / 4'), (2, 9, 'page 4 / 4')):
   got = L.pages(busy.encode(), sec, at).decode(); print('label', got); f += got != want
+for t in ("Garden shed: the lights need their own switch, ask Karim about the cable", "أوضة الجنينة: النور محتاج مفتاح لوحده جنب الباب، اسأل كريم على السلك بكرة"):   # the hub's two lines are two lines here
+  show("two-lines", f"N 2026-12-26T15:00\nM 0\nS Sat 26 Dec 21:50\t{t}", sec=2); rows = [any(not v for v in L.pixels()[y * 648 + 12:y * 648 + 636]) for y in range(480)]
+  end = max(y for y in range(420) if rows[y]); print(len(t), "characters end at y =", end)
 f += show("no-notes", "N 2026-12-26T15:00\nM 0", sec=2)
 f += show("quiet", f"N 2026-12-26T15:00\nV {D}6T16:00 {D}6T17:00 Supplier call\nM 1\nT اطبع خمسين كتالوج")
 f += show("empty", "N 2026-12-26T15:00\nM 0", "REC 02:10", None, 7)
