@@ -49,12 +49,12 @@ Dec 2026). They are not current quotes.
 
 | # | Part | Qty | Notes |
 |---|---|---|---|
-| 11 | 1-cell LiPo for the display, 3.7 V, JST-PH 2.0 | 1 | Room behind the panel for a flat cell of about 1500–2000 mAh. Must be rated for at least 2.04 A charging, unless the EE04's real charge current is confirmed. **Check polarity with a meter**: JST-PH has no standard |
+| 11 | LiPo for the display, 3.7 V 4000 mAh, marked 854985 (owned) | 1 | Bare wires: needs a JST-PH 2.0 plug. **Check polarity with a meter**, and measure the charge current (bench Stage 5) |
 | 12 | Black PLA | ~150 g | Both cases + the stand (enclosure/README.md) |
-| 13 | M2 self-tapping screws: 4 × 6 mm, 2 × 16 mm, 3 × 5 mm | 9 | |
-| 14 | 1 mm clear polycarbonate, 125.8 × 99.9 mm | 1 | Window over the panel. Needed for everyday use: without it the panel's glass is bare |
+| 13 | M2 self-tapping screws: 5 × 6 mm, 2 × 16 mm, 4 × 5 mm | 11 | |
+| 14 | 1 mm clear polycarbonate, 125.8 × 99.9 mm | 1 | Optional window over the panel, whose glass is bare without it. Set `win = 1` in display.scad **before printing**; the case gets 1 mm thicker |
 | 15 | Foam tape 0.5 mm and 1 mm, Ø8 mm rubber feet ×8, Kapton tape | — | |
-| 16 | Small perfboard (32 × 32 mm, one corner cut 12 mm) | 1 | Holds the button in the remote's lid |
+| 16 | Small perfboard (27 × 28 mm) | 1 | Holds the button in the remote's lid |
 | 17 | ME6211-3.3 regulator, or a small 5 V boost module | 1 | **Only if** Stage 11/14 shows the dev board has an AMS1117 |
 
 Not used: the 2.9" panel (keep as a spare) and the 4.26" HAT (it's on a Raspberry Pi

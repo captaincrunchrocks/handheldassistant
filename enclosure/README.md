@@ -1,155 +1,82 @@
-# Enclosure v0.5: display + remote (draft, black PLA)
+# Cases v0.6: display and remote (black PLA)
 
-**v0.5 changes: the remote is redesigned** around one flat 802535 cell (650 mAh) in place of the 18650.
-Print `remote_tub`, `remote_lid` and the new `remote_key`. `remote_cap` and all the display parts are unchanged.
+Redrawn around the real parts, measured from photos on a 10 mm cutting-mat grid. Not printed yet.
+**Don't print v0.5 or older** (`archive_*`): the display's four screw posts weren't joined to the shell,
+the charger didn't fit, and there was no room for the ribbon joiner.
 
-- The cell stands in its own smooth bay, 42 × 10.5 × 29.2 mm, walled off from the screws, charger and boards.
-- The charger has its own mount on the case, 14.5 mm from the cell in the drawing.
-- The dev board's USB ports have no openings, so the charger is the only USB-C you can reach.
-- There's an on/off switch in the front face, and 4 mm between the button board and the dev board (was 0.7).
+![parts](previews/v0.6_parts.png)
 
-Two separate printed devices:
-
-- **Display:** the EE04 board behind the 5.83" e-ink panel, plus a desk stand.
-- **Remote:** the ESP32-S3 dev board, SPH0645 mic, one big push-to-talk button, an
-  650 mAh pouch cell, a TP4056 charger and an on/off switch.
-
-![both devices](previews/hero.png)
-
-| | |
-|---|---|
-| ![display front](previews/display_front.png) | ![display back](previews/display_back.png) |
-| ![display exploded](previews/display_exploded.png) | ![on the stand, side](previews/hero_side.png) |
-
-![remote v0.5, exploded](previews/remote_v0.5_exploded.png)
-
-The top picture and the other `remote*.png` files still show the older v0.4 remote, and `render/` still
-expects its parts. The renders show the parts as they'd print in matte black PLA. The e-ink content is a
-sample screen. In the exploded views, the coloured blocks are the bought parts
-(EE04, panel, dev board, cell, TP4056, mic, button perfboard), drawn as
-simple boxes.
-
-**Status: draft, not yet printed.** The board and panel outlines come from Seeed's
-KiCad file and Waveshare's drawing. The remote's parts are typical clone sizes.
-Every value marked `[MEASURE]` in the `.scad` files must be checked against your
-own parts before you print (list below). Print one test piece of each first.
-
-## Sizes
-
-| Part | Outside (mm) |
-|---|---|
-| Display case (shell + back) | **133.0 × 107.1 × 15.0** |
-| Desk stand | 108 × 62 × 22, holds the display tilted back 18° |
-| Remote | **85.6 × 43.7 × 33.4** (the cell on edge sets the height; the dev board sets the length) |
-
-## Files
-
-| File | Part | Print orientation | Notes |
+| | v0.5 | v0.6 | |
 |---|---|---|---|
-| `stl/display_shell.stl` | Front shell + bezel | Face down | No supports. The window chamfer prints as a 45° overhang |
-| `stl/display_back.stl` | Back cover | Outside down | Engraved lines and vent slots face the bed |
-| `stl/display_keys.stl` | One key plunger (print 3) | Flange down | Print a spare; 0.12 mm layers |
-| `stl/display_stand.stl` | Desk stand | Base down | Supports only inside the thumb cut-outs, if your printer needs them |
-| `stl/remote_tub.stl` | Remote bottom | Base down | No supports; the openings are bridged |
-| `stl/remote_lid.stl` | Remote top | Top down | The domed top edge needs a brim, not supports |
-| `stl/remote_key.stl` | Charger key | **On its side** | Standing up, it could snap along a layer |
-| `stl/remote_cap.stl` | Button cap | Dish up | Hollow; 100 % infill not needed |
+| Remote | 85.6 × 43.7 × 33.4 mm | **77.2 × 33.6 × 31.2 mm** (cap 0.8 mm higher) | 35 % less volume |
+| Display | 133.0 × 107.1 × 15.0 mm, no usable battery space | **130.8 × 105.7 × 16.6 mm** with the 4000 mAh cell | Its width and height are set by the panel |
 
-Sources: `display.scad` and `remote.scad` (OpenSCAD 2021+). To export one part:
+## Part sizes used
 
-```bash
-openscad -o stl/remote_lid.stl -D 'part="lid"' remote.scad
-```
+| Part | Size (mm) | From |
+|---|---|---|
+| EE04 board, holes, button and USB positions | 41.2 × 80.0 | Seeed's KiCad file; photo agrees |
+| Panel; active area offset | 125.4 × 99.5 × 1.18; 8.2 | Datasheet; photo gives about 8.0 |
+| Ribbon joiner / ribbon width / panel tail | 17.1 × 7.7 / 13.2 / 20 long | Photo |
+| Cell for the display, marked 854985 | 85.3 × 49.8 with tape | Photo. **Thickness 8.5 from its code only** |
+| Charger HW-373 | 27.9 × 17.3, USB sticks out 1.6 | Photo |
+| Dev board | room for 64 × 28.2 | **Not measurable: it was tilted in the photo** |
+| 650 mAh cell (802535) | room for 36 × 25.5 × 8.0 | **From its code: not in the photos** |
+| Slide switch, 12 mm button | 8.7 × 3.7 × 3.7; 7.3 high | **Typical sizes: not in the photos** |
 
-The `part` names are listed at the top of each file. The renders are made with
-`render/index.html` (three.js) and `render/shoot.js` (Playwright); serve the folder
-together with copies of the STLs and the proxy parts.
+Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones. Heights can't be read from photos.
 
-## Print settings (black PLA)
+## Print in this order
 
-| Setting | Value |
-|---|---|
-| Layer | 0.20 mm (0.12 mm for the key plungers and the button cap) |
-| Walls | 4 perimeters (the screw bosses need the material) |
-| Top / bottom | 5 / 4 layers |
-| Infill | 20 % gyroid |
-| Nozzle / bed | Follow your filament; typically 205–215 °C / 60 °C |
-| Seam | Rear or aligned, away from the front bezel |
+1. **`remote_test` and `display_test` first.** On the plate, lay the dev board (pins up), 650 mAh cell, charger
+   and mic in their pockets. Push the slide switch's body into the small slot. The round hole is 2 mm
+   smaller than the button cap. Hold the display strip against the EE04's button edge: USB, three keys,
+   reset and switch must line up.
+2. With calipers: the 4000 mAh cell must be 8.5 mm thick or less, the 650 mAh cell 8.0 mm or less.
+3. Only then the real parts. `remote_test` doesn't fit → change `dev`, `cell`, `tp` or `slide` at the top of
+   `remote.scad`; display → `display.scad`. Then run `python3 check.py out`.
 
-PLA softens at about 55–60 °C. **Don't leave either device on a car dashboard or in
-direct summer sun in Egypt.** If that's likely, print the same files in PETG
-(walls and holes print about 0.1 mm tighter: check the fit test first).
+0.2 mm layers (0.12 for the keys), 4 walls, 20 % infill, no supports. The files are already the right way up.
+PLA softens at about 55–60 °C: **never leave either device in a car or in direct summer sun.** PETG is better if that's likely.
 
 ## Hardware
 
-| Item | Qty | Where |
-|---|---|---|
-| M2 × 6 self-tapping screws (pan head) | 4 | Display back cover → shell bosses |
-| M2 × 16 self-tapping screws | 2 | Remote: from underneath, through the tub posts into the lid |
-| M2 × 5 self-tapping screws | 3 | Remote: button perfboard onto the lid posts |
-| 1 mm clear polycarbonate sheet, 125.8 × 99.9 mm (fills the pocket) | 1 | Window in front of the panel. Needed for everyday use: without it the panel's own glass is bare |
-| 0.5 mm foam tape | ~30 cm | Behind the panel (it presses the panel to the bezel), and round the remote's cell. 1 mm foam on the front end of its dev board |
-| Ø8 mm rubber feet | 4 + 4 | Stand and remote bottom (0.8 mm deep pockets) |
-| Kapton tape | — | Over the underside of the button perfboard, and the dev board's header pins |
+Display: 5 × M2 × 6 self-tapping. Remote: 2 × M2 × 16 from below, 4 × M2 × 5 for the button board.
+Perfboard 27 × 28 mm, holes 21.8 × 23.2 mm apart, button in the middle. 0.5 and 1 mm foam tape, Kapton tape.
 
-The 12 mm tactile switch goes in the middle of a 32 × 32 mm piece of perfboard with one corner cut off
-(12 mm along each edge) and M2 holes in the other three, 13.4 mm from the switch each way. The button cap sits on it.
+## Remote
 
-## Assembly: display
+Finish every bench test first: step 1 can't be undone.
 
-1. **Fit test first:** lay the panel in the shell's pocket. It should drop in with
-   about 0.3 mm all round, and the active area should line up with the window.
-2. (Optional) Put the PC window in the pocket, then the panel face down on it.
-3. FPC: fold the tail back under the panel and plug it into the EE04's 24-pin
-   connector (jumper on 24-pin, as on the bench).
-4. EE04 bare side to the back of the panel, on a strip of foam, with its control
-   edge against the **right** wall: USB-C, KEY0–2, RST and the power switch line up
-   with the holes. Antenna stuck flat on the back cover, away from the FPC.
-5. Drop the three key plungers into their holes from inside (flange inward).
-6. Later, the LiPo goes between the ribs on the back cover, left of the board.
-7. Back cover on with 4 × M2 × 6. Don't over-tighten: PLA strips.
+1. Cut the dev board's pins level with their yellow plastic, and the mic's pins flush. Solder thin wires
+   to the stubs. Two layers of Kapton over the cut ends.
+2. Slide switch in its shelf, charger between its fences with the USB in the opening (lights towards the
+   two slots). Solder all battery wiring outside the case, with the cell unplugged.
+3. Cell last into its bay, with 0.5 mm foam below. **It must drop in; never press it.** Wires up through the round notch.
+4. Deck on top: it is the wall between the cell and the solder points. Never leave it out.
+5. Dev board on the deck, radio end under the small shelf at the front. Foam at the ends stops it moving.
+   Fuse, plug and diode go beside it at the charging end.
+6. Cap into the lid from inside, then the button board. Mic in its frame, sound hole to the grille.
+7. Hook the lid in at the front, lower it, two screws from below. If it doesn't close by itself, a wire is trapped.
 
-## Assembly: remote
+Its own USB ports are inside: open the case and **unplug the cell** before using them.
 
-1. Wire it as in bench Stage 12 and Stage 14 and test it **before** closing it up. The
-   charge resistor must already be changed. Finish with the cell disconnected.
-2. File or sand the bay smooth. Nothing sharp should be able to touch the cell.
-3. Slide switch into its cradle behind the front wall, lever through the slot. A dab of
-   hot glue on its edges holds it. Keep glue out of the lever.
-4. Charger on its edge in the groove, parts facing the near side wall, USB-C in its
-   opening. Push the key down into the socket behind it. Trim its solder joints first.
-5. Dev board (pins down): slide the USB end under the catch, then lower the front end.
-   Kapton over the header pins.
-6. Mic breakout into the cradle under the lid's grille, sound hole towards the grille.
-   Trim the joints under the button perfboard, cover them with Kapton, and screw it to the
-   three lid posts. Put the cap in first, from inside.
-7. Cell last: thin foam round it, wires towards the button, up and out through the
-   rounded notch. It must drop in without force. **Never press it in.** Plug it in
-   (2-pin plug, fuse on the cell side). Do no soldering with the cell in the case. The plug's
-   space isn't modelled yet: check that yours fits before you print.
-8. Lid: hook the charging end under the tub's shelf, then lower the front end. No wire may
-   be trapped. Fit the 2 × M2 × 16 from below; both screws are outside the cell's bay.
-9. Lanyard: in at the front, round the screw post, out at the side.
+## Display
 
-⚠️ **Charging:** use the USB-C on the end, with the switch off, and don't leave it alone.
-**Open the case and unplug the cell before you use the dev board's own USB-C ports.**
+1. Panel face down in the shell, ribbon in the notch in the lower wall. Thin foam round the edge of its back.
+2. Tray in, ribbon folded round its notch, joiner lying flat. Tape its corners.
+3. Three keys into their holes from inside, then the EE04 on its four pegs. Fold the long ribbon once at 45° and lay it
+   in the middle strip. No sharp creases.
+4. Cell on 0.5 mm foam, wires at the top. Antenna flat on the cover above the ribbon, not over the cell.
+5. Cover, five screws, lightly.
 
-The case is meant to keep the cell away from sharp and hot parts. It doesn't make a
-damaged cell safe. If the lid ever lifts or the case bulges, stop using it.
+**The 4000 mAh cell has bare wires.** Before it goes near the EE04: tape each end, fit a JST-PH plug, and do bench Stage 5
+(polarity with a meter, then the charge current). The EE04 may charge at about 2 A, 0.5 C for this cell; its label doesn't give a limit.
+A swapped plug can destroy the board.
 
-## [MEASURE] before printing
+There is 1 mm for a cell to swell. If a case bulges or its lid lifts, stop using and charging it.
 
-| Value | File | Why |
-|---|---|---|
-| Panel border on the FPC edge (`a_bot` 8.18) | display.scad | Lines the window up with the active area |
-| XIAO height, USB-C and side-switch heights on the EE04 | display.scad | Hole positions in the right wall |
-| LiPo size (when bought) | display.scad | Battery ribs |
-| Dev board size (69 × 26 assumed), pin height (`dev_h` 9.5 standoff) | remote.scad | Ribs, catch and lid clearance |
-| RGB LED position (`led_c`) | remote.scad | Light hole |
-| Cell with its board, foam and side flaps (`bay` 42 × 10.5 × 29.2) | remote.scad | It must fit loosely, with room to swell |
-| Slide switch (`slide` 8.6 × 3.6 × 3.6) | remote.scad | Cradle and lever slot |
-| TP4056 module (`tp` 26 × 17 × 1.6) and USB-C height (`tp_usb`) | remote.scad | Charging opening, groove and key |
-| Mic breakout size and sound-hole position | remote.scad | Grille over the port |
+## Not used
 
-Smaller remote later: the cell on edge and the dev board on its pins both need the height, so
-it would take a smaller dev board to shrink the case much.
+The battery level indicator (47 × 23 mm) would make the remote longer. The ESP32 board with the
+18650 holder and OLED (about 118 × 30 mm) is longer than the whole remote and runs different firmware.

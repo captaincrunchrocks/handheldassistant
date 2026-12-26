@@ -1,169 +1,127 @@
-// Handheld Assistant v0.4.1 - DISPLAY case (EE04 + Waveshare 5.83" 648x480), draft
-// Print in black PLA. Units mm. Values marked [MEASURE] are from datasheets or
-// estimates: check them against your parts before printing.
+// Desk assistant v0.6 - DISPLAY case: EE04 board + Waveshare 5.83" panel with its extension
+// ribbon + 854985 cell (4000 mAh). Plastic electronics case, FDM print in black PLA. Units mm.
+// Sizes: [K] Seeed's KiCad file, [D] datasheet, [P] measured from photos on a 10 mm grid,
+// [E] estimate, no photo shows it: check before printing.
 //
-// Axes: X = right (front view), Y = up, Z = depth into the case (z = 0 is the front face).
-// The EE04 sits behind the panel, flipped (bare side to the panel), with its control edge
-// against the RIGHT wall: USB-C, KEY0-2, RST and the power switch are reached from that side.
-//
-// part = "assembly" | "exploded" | "shell" | "back" | "keys" | "stand" |
-//        "proxy_panel" | "proxy_board"   (proxies = non-printed parts, for renders)
+// X right and Y up in front view, Z into the case (0 = front face). Inside corner is at (wl, wb).
+// Order from the front: shell, panel, 0.5 foam, tray (carries cell and board), back cover.
+// part = "assembly" | "shell" | "tray" | "back" | "key" | "stand" | "test" | "p_panel" | "p_board" | "p_cell" | "p_ribbon"
 part = "assembly";
-$fn = 56;
+$fn = 48;
 
-// ---------- panel: Waveshare 5.83" (B/W, 648x480) ----------
-pw = 125.40; ph = 99.50; pt = 1.18;          // outline
-aw = 119.232; ah = 88.32;                     // active area
-a_left = (pw - aw) / 2;                       // 3.08
-a_bot  = 8.18;                                // [MEASURE] border on the FPC (bottom) edge
-// ---------- EE04 board (from Seeed's KiCad file, see archive_v0.2) ----------
-bw = 41.23; bh = 80.00; pcb_t = 1.6;
-usb_py = 14.38; key_py = [31.59, 40.93, 50.26]; rst_py = 59.59; pwr_py = 69.66;
-ctrl_protrude = 1.45;
-h_xiao = 4.0;      // [MEASURE]
-h_usb  = 2.6;      // [MEASURE] USB-C centre above the carrier PCB
-h_sw   = 1.75;     // [MEASURE] side-switch actuator centre above the PCB
+pw = 125.4; ph = 99.5; pt = 1.18;      // panel [D]
+aw = 119.232; ah = 88.32;              // active area [D]
+a_bot = 8.18;                          // border on the ribbon edge [D], 8.0 [P]
+tail_x = 61.2;                         // middle of the panel's ribbon, from its left edge [P]
+win = 0;                               // set to 1 to fit a 1 mm clear polycarbonate window
+cell = [50.6, 85.6, 8.5];              // with tape and protection board [P]; thickness from its code [E]
+bw = 41.23; bh = 80.0; pcb = 1.6;      // EE04 [K]
+holes = [[2.474, 2.544], [38.679, 2.544], [2.474, 77.447], [38.679, 77.447]];   // from control edge, from top [K]
+usb_y = 14.38; key_y = [31.59, 40.93, 50.26]; rst_y = 59.59; pwr_y = 69.66;     // from top [K]
+act = 1.45;                            // how far the buttons stick out [K]
+h_usb = 2.7; h_key = 2.0; h_pwr = 1.75; h_parts = 6.2;                          // above the board [E]
 
-// ---------- case ----------
-wall = 3.5; clr = 0.3; r_out = 7;
-face = 1.6;        // front skin (bezel)
-win  = 1.0;        // optional clear polycarbonate sheet, 1 mm
-foam = 0.5;
-back_t = 2.0;
-W = pw + 2 * clr + 2 * wall;                  // 133.0
-H = ph + 2 * clr + 2 * wall;                  // 107.1
-D = 15.0;
-z_panel = face + win;                         // panel front face
-z_board = z_panel + pt + foam;                // board (bare side) face
-z_comp  = z_board + pcb_t;                    // component side
-// board position: control edge against the right wall
-bx1 = W - wall - clr - ctrl_protrude;         // board right edge (x)
-bx0 = bx1 - bw;
-by1 = H - wall - 8;                           // board top edge (y)
-function cy(py) = by1 - py;                   // y of a feature measured from the board top
+wl = 2.4; wb = 3.2; c = 0.3;           // side walls, bottom wall (thicker: the ribbon folds into it)
+face = 1.6; back_t = 2.0; foam = 0.5; tray_t = 1.2; cav = 10.0;
+Li = pw + 2 * c; Hi = ph + 2 * c;
+W = Li + 2 * wl; H = Hi + wb + wl;
+zp = face + win; zt = zp + 1.3 + foam; zc = zt + tray_t;      // panel, tray, tray top
+D = zc + cav + back_t;
+stand_h = 1.6;                         // board stand-off: the buttons' solder tails stick out behind it
+bx = Li - act - 0.2 - 0.8 - 0.05;      // board's control edge (inside x): button tip, gap, key flange
+by = Hi - 8;                           // board's top edge (inside y)
+zb = zc + stand_h + pcb;               // board's component side
+cx = 0.4; cy = 7.0; bay_w = 51.2;      // cell bay
 
-module rbox(w, h, d, r) {                     // rounded box, front face at z = 0
-  hull() for (x = [r, w - r], y = [r, h - r]) translate([x, y, 0]) cylinder(r = r, h = d);
+module in() translate([wl, wb, 0]) children();
+module rb(w, h, d, r) hull() for (x = [r, w - r], y = [r, h - r]) translate([x, y, 0]) cylinder(r = r, h = d);
+module sl(len, wid, dep) rotate([0, 90, 0]) hull() for (s = [-1, 1]) translate([0, s * (len - wid) / 2, 0]) cylinder(d = wid, h = dep);  // long in Y, through X
+bs = [[2.8, 2.8], [Li - 2.8, 2.8], [2.8, Hi - 2.8], [Li - 2.8, Hi - 2.8], [70, Hi - 2.8]];
+
+module boss(p) {                       // grows out of the wall at 45 degrees, so it prints without supports
+  ex = p[0] < 5 ? -0.5 : p[0] > Li - 5 ? Li + 0.3 : p[0] - 2.8; ew = p[0] > 5 && p[0] < Li - 5 ? 5.6 : 0.2;
+  ey = p[1] < 5 ? -0.5 : Hi + 0.3;
+  hull() { translate([ex, ey, zc + 0.3]) cube([ew, 0.2, 0.1]); translate([p[0], p[1], zc + 6]) cylinder(d = 5.6, h = D - back_t - zc - 6);
+    translate([min(p[0], ex), min(p[1], ey), zc + 6]) cube([max(abs(p[0] - ex), 0.1), abs(p[1] - ey), D - back_t - zc - 6]); }
 }
-
-// --- front shell ---
-bezel = 2.0;                                  // black margin around the active area
-module shell() {
-  difference() {
-    union() {
-      difference() {
-        rbox(W, H, D - back_t, r_out);
-        // interior behind the skin (rounded) and a square pocket for window sheet + panel
-        translate([wall, wall, face]) rbox(W - 2 * wall, H - 2 * wall, D, r_out - wall);
-        translate([wall, wall, face]) cube([W - 2 * wall, H - 2 * wall, z_board - face + 0.01]);
-        // display window: active area + bezel, with a chamfered edge
-        translate([wall + clr + a_left - bezel, wall + clr + a_bot - bezel, -1])
-          rbox(aw + 2 * bezel, ah + 2 * bezel, face + 2, 1.5);
-        translate([wall + clr + a_left - bezel - 0.8, wall + clr + a_bot - bezel - 0.8, -0.01])
-          hull() {
-            rbox(aw + 2 * bezel + 1.6, ah + 2 * bezel + 1.6, 0.01, 2.3);
-            translate([0.8, 0.8, 0.8]) rbox(aw + 2 * bezel, ah + 2 * bezel, 0.01, 1.5);
-          }
-      }
-      // corner screw bosses (behind the panel; they also hold it)
-      for (p = boss_xy()) translate([p[0], p[1], z_board]) cylinder(d = 7, h = D - back_t - z_board);
+module shell() difference() {
+  union() {
+    difference() {
+      rb(W, H, D - back_t, 5.5);
+      in() translate([0, 0, zp]) cube([Li, Hi, D]);
+      if (win > 0) in() translate([0, 0, face]) cube([Li, Hi, 2]);
+      in() translate([c + (pw - aw) / 2 - 1.5, c + a_bot - 1.5, -1]) rb(aw + 3, ah + 3, 9, 1);
+      in() translate([c + (pw - aw) / 2 - 1.5, c + a_bot - 1.5, 0]) hull() { translate([0, 0, 0.9]) rb(aw + 3, ah + 3, 0.1, 1); translate([-0.9, -0.9, -0.01]) rb(aw + 4.8, ah + 4.8, 0.01, 1.9); }
+      in() translate([c + tail_x - 10, -2, zp]) cube([20, 3, D]);                    // room for the ribbon's fold
     }
-    // screw holes M2 x 6 (self-tapping into PLA)
-    for (p = boss_xy()) translate([p[0], p[1], z_board + 1]) cylinder(d = 1.7, h = D);
-    // right wall: USB-C, keys, RST, power switch
-    translate([W - wall - 1, cy(usb_py), z_comp + h_usb]) rotate([0, 90, 0]) slot(9.4, 3.6, wall + 2);
-    for (k = key_py) translate([W - wall - 1, cy(k), z_comp + h_sw]) rotate([0, 90, 0]) cylinder(d = 4.4, h = wall + 2);
-    translate([W - wall - 1, cy(rst_py), z_comp + h_sw]) rotate([0, 90, 0]) cylinder(d = 1.8, h = wall + 2);
-    translate([W - wall - 1, cy(pwr_py), z_comp + h_sw]) rotate([0, 90, 0]) slot(8.0, 3.0, wall + 2);
-    // shallow grip groove over the keys, so they are easy to find without looking
-    translate([W + 0.2, cy(key_py[1]), z_comp + h_sw]) rotate([0, 90, 0]) slot(30, 7, 1.2, true);
+    in() intersection() { translate([-0.6, -0.6, 0]) cube([Li + 1.2, Hi + 1.2, D]); for (p = bs) boss(p); }
+  }
+  in() for (p = bs) translate([p[0], p[1], zc + 4.5]) cylinder(d = 1.7, h = D);
+  in() translate([Li - 1, 0, 0]) {
+    translate([0, by - usb_y, zb + h_usb]) sl(13, 7.2, 9);                              // the plug's body fits through
+    for (k = key_y) translate([0, by - k, zb + h_key]) rotate([0, 90, 0]) cylinder(d = 4.5, h = 9);
+    translate([0, by - rst_y, zb + h_key]) rotate([0, 90, 0]) cylinder(d = 2.2, h = 9);
+    translate([0, by - pwr_y, zb + h_pwr]) sl(9.5, 4, 9);
+    translate([2.4, by - pwr_y, zb + h_pwr]) hull() { sl(9.5, 4, 0.1); translate([1.1, 0, 0]) sl(13, 7, 0.1); }
   }
 }
-module slot(len, wid, depth, centered = false) {           // rounded slot along local Y... in Z after rotate
-  translate([0, 0, centered ? -depth : 0])
-    hull() for (s = [-1, 1]) translate([0, s * (len - wid) / 2, 0]) cylinder(d = wid, h = depth);
-}
-function boss_xy() = [[wall + 7, wall + 7], [W - wall - 7 - bw - 3, wall + 7],
-                      [wall + 7, H - wall - 7], [W - wall - 7 - bw - 3, H - wall - 7]];
-
-// --- key buttons: three printed plungers with an inner flange ---
-module key() {
-  cylinder(d = 4.0, h = wall + 0.8);           // shaft, 0.8 mm proud of the wall
-  cylinder(d = 6.5, h = 0.8);                  // flange (inside)
-}
-module keys_in_place() {
-  for (k = key_py) translate([W - wall - 0.8, cy(k), z_comp + h_sw]) rotate([0, 90, 0]) key();
-}
-
-// --- back cover with a battery bay and a stand groove key ---
-module back() {
-  difference() {
-    union() {
-      translate([0, 0, D - back_t]) rbox(W, H, back_t, r_out);
-      // locating lip
-      translate([wall + clr, wall + clr, D - back_t - 1.2])
-        difference() {
-          rbox(W - 2 * wall - 2 * clr, H - 2 * wall - 2 * clr, 1.2, r_out - wall);
-          translate([1.4, 1.4, -1]) rbox(W - 2 * wall - 2 * clr - 2.8, H - 2 * wall - 2 * clr - 2.8, 4, r_out - wall - 1);
-        }
-      // battery retaining ribs (LiPo goes behind the panel, left of the board) [MEASURE] cell
-      for (x = [wall + 14, wall + 14 + 54]) translate([x, H / 2 - 22, D - back_t - 3]) cube([1.6, 44, 3]);
+module tray() difference() {
+  union() {
+    in() translate([0.3, 0.3, zt]) cube([Li - 0.6, Hi - 0.6, tray_t]);
+    in() translate([0, 0, zc - 0.01]) {
+      translate([cx + bay_w, 7, 0]) cube([0.9, 87, cav - 0.2]);                          // wall between cell and ribbon
+      for (x = [12, 34]) { translate([x, cy - 1.2, 0]) cube([6, 1.2, 6]); translate([x, cy + 87, 0]) cube([6, 1.2, 6]); }
+      for (h = holes) translate([bx - h[0], by - h[1], 0]) { cylinder(d = 4.6, h = stand_h); cylinder(d = 2.2, h = stand_h + 1.4); }
+      for (y = [30, 62]) translate([bx - 25, by - y, 0]) cylinder(d = 5, h = 0.6);
     }
-    for (p = boss_xy()) translate([p[0], p[1], D - back_t - 1]) {
-      cylinder(d = 2.3, h = 10);
-      translate([0, 0, back_t + 1 - 1.4]) cylinder(d1 = 2.3, d2 = 4.4, h = 1.41);   // countersink
-    }
-    // engraved line pattern: a quiet nod to an e-ink refresh, also hides print lines
-    for (i = [0:5]) translate([W / 2 - 30, H - wall - 18 - i * 3.2, D - 0.5]) cube([60 - i * 9, 1.2, 1]);
-    // vent / speaker-free grille for the board side
-    for (j = [0:5]) translate([bx0 + 8 + j * 5, wall + 12, D - back_t - 1]) slot(18, 2, back_t + 2);
   }
+  in() translate([c + tail_x - 9.5, -1, 0]) cube([19, 4.5, D]);
+  in() for (p = bs) translate([p[0] - 3.2, p[1] - 3.2, 0]) cube([6.4, 6.4, D]);
+  in() for (x = [60, 72]) translate([x, 44, 0]) rb(6, 40, D, 2);                         // lighter, and ties for the ribbon
 }
-
-// --- desk stand: the display drops into a 15 mm groove leaning back 18 degrees ---
+module back() difference() {
+  union() {
+    translate([0, 0, D - back_t]) rb(W, H, back_t, 5.5);
+    in() for (h = holes) translate([bx - h[0], by - h[1], zb + 0.15]) cylinder(d = 5, h = D - back_t - zb);  // hold the board down
+    in() for (r = [[8, 0.3, 42, 1.2], [8, Hi - 1.5, 54, 1.2], [84, 0.3, 32, 1.2], [80, Hi - 1.5, 38, 1.2]])
+      translate([r[0], r[1], D - back_t - 1.5]) cube([r[2], r[3], 1.6]);                    // locating lip
+  }
+  in() for (p = bs) translate([p[0], p[1], 0]) { cylinder(d = 2.3, h = D + 1); translate([0, 0, D - 1.3]) cylinder(d1 = 2.3, d2 = 4.6, h = 1.31); }
+  in() for (h = holes) translate([bx - h[0], by - h[1], 0]) cylinder(d = 2.7, h = zb + 1.2);   // room for the peg
+  in() for (j = [0:5]) translate([bx - 34 + j * 5, by - 62, 0]) rb(1.6, 26, D + 1, 0.79);
+  for (i = [0:4]) translate([14, H - 24 - i * 3.2, D - 0.5]) cube([52 - i * 9, 1.2, 1]);
+}
+module key() { cylinder(d = 6.6, h = 0.8); cylinder(d = 4.0, h = 0.8 + wl + 0.8); }
+module keys() in() for (k = key_y) translate([Li - 0.8, by - k, zb + h_key]) rotate([0, 90, 0]) key();
 module stand() {
-  sw = 108; sd = 62; sh = 22; tilt = 18;
+  sw = 104; sd = 58; sh = 22; t = 18;
   difference() {
-    hull() {
-      translate([0, 0, 0]) rbox(sw, sd, 4, 10);
-      translate([0, 8, 0]) rbox(sw, sd - 22, sh, 8);
-    }
-    // groove
-    translate([-1, 22, 6]) rotate([-tilt, 0, 0]) translate([0, 0, 0]) cube([sw + 2, D + 0.8, 60]);
-    // low front lip: hides only the bottom bezel, never the screen
-    intersection() {
-      translate([-1, -1, 12]) cube([sw + 2, sd + 2, 40]);                                     // above z = 12
-      translate([-1, 22, 6]) rotate([-tilt, 0, 0]) translate([0, -80, -20]) cube([sw + 2, 80 + 0.01, 100]);   // in front of the groove (overlaps it, so no skin is left)
-    }
-    // thumb cut-outs so the display lifts out easily
-    for (x = [14, sw - 14]) translate([x, 30, sh + 2]) rotate([90, 0, 0]) cylinder(d = 16, h = 40, center = true);
-    // rubber-foot pockets
-    for (x = [12, sw - 12], y = [10, sd - 10]) translate([x, y, -0.01]) cylinder(d = 10.4, h = 1.2);
+    hull() { rb(sw, sd, 4, 9); translate([0, 6, 0]) rb(sw, sd - 18, sh, 8); }
+    translate([-1, 18, 6]) rotate([-t, 0, 0]) cube([sw + 2, D + 0.7, 60]);
+    intersection() { translate([-1, -1, 11]) cube([sw + 2, sd + 2, 40]); translate([-1, 18, 6]) rotate([-t, 0, 0]) translate([0, -80, -20]) cube([sw + 2, 80.01, 100]); }
+    for (x = [12, sw - 12], y = [10, sd - 10]) translate([x, y, -0.01]) cylinder(d = 8.6, h = 1);
   }
 }
-
-// --- non-printed proxies (for renders) ---
-module proxy_panel() { translate([wall + clr, wall + clr, z_panel]) cube([pw, ph, pt]); }
-module proxy_board() {
-  translate([bx0, by1 - bh, z_board]) {
-    cube([bw, bh, pcb_t]);
-    translate([bw - 21 - 1, bh - usb_py - 9, pcb_t]) cube([21, 17.8, h_xiao]);     // XIAO
-    for (k = key_py) translate([bw - 3, bh - k - 1.5, pcb_t]) cube([3 + ctrl_protrude, 3, 2.4]);
+module p_panel() in() translate([c, c, zp]) cube([pw, ph, pt]);
+module p_cell() in() translate([cx + 0.2, cy + 0.7, zc + 0.5]) cube(cell);
+module p_board() in() difference() {
+  union() {
+    translate([bx - bw, by - bh, zc + stand_h]) cube([bw, bh, pcb]);
+    translate([bx - 21, by - usb_y - 8.9, zb]) cube([21, 17.8, 4.4]); translate([bx - 6, by - usb_y - 4.5, zb + 1.1]) cube([7.5, 9, 3.2]);
+    for (k = concat(key_y, [rst_y])) { translate([bx - 4.5, by - k - 2.25, zb]) cube([4.5, 4.5, 4]); translate([bx - 1, by - k, zb + h_key]) rotate([0, 90, 0]) cylinder(d = 1.8, h = 1 + act); }
+    translate([bx - 4, by - pwr_y - 4.5, zb]) cube([4, 9, 3.5]); translate([bx - 1, by - pwr_y - 3, zb + 1]) cube([3.1, 1.5, 1.5]);
+    translate([bx - 33, by - 9, zb]) cube([9, 8.5, h_parts]);                              // battery socket
+    translate([bx - 38.7, by - 37.8, zb]) cube([5, 15.5, 2]); translate([bx - 38, by - 69.3, zb]) cube([5, 28.6, 2]);
   }
+  for (h = holes) translate([bx - h[0], by - h[1], 0]) cylinder(d = 2.5, h = D);
 }
-
-if (part == "assembly") {
-  color("#1b1b1b") shell(); color("#1b1b1b") back(); color("#1b1b1b") keys_in_place();
-  color("#d8d4c8") proxy_panel(); color("#1f6f3f") proxy_board();
-} else if (part == "exploded") {
-  color("#1b1b1b") shell();
-  color("#d8d4c8") translate([0, 0, -18]) proxy_panel();
-  color("#1f6f3f") translate([0, 0, 12]) proxy_board();
-  color("#1b1b1b") translate([0, 0, 30]) back();
-  color("#1b1b1b") translate([14, 0, 0]) keys_in_place();
-} else if (part == "shell") shell();
-else if (part == "back") back();
-else if (part == "keys") key();
-else if (part == "stand") stand();
-else if (part == "proxy_panel") proxy_panel();
-else if (part == "proxy_board") proxy_board();
+module p_ribbon() in() {               // panel tail folded round the tray's edge, and the joiner board
+  translate([c + tail_x - 7, -1.6, zp + 0.4]) cube([14, 1.2, zc - zp + 0.4]); translate([c + tail_x - 7, -1.6, zc + 0.1]) cube([14, 20, 0.3]);
+  translate([c + tail_x - 8.7, 18, zc + 0.1]) cube([17.4, 9, 3.4]);
+}
+if (part == "assembly") { color("#222") { shell(); keys(); } color("#555") tray(); color("#333") %back(); p_panel(); color("green") p_board(); color("gold") p_cell(); p_ribbon(); }
+else if (part == "shell") shell(); else if (part == "tray") tray(); else if (part == "back") back();
+else if (part == "key") key(); else if (part == "keys") keys(); else if (part == "stand") stand();
+else if (part == "test") intersection() { shell(); translate([W - 11, 0, 0]) cube([20, H, D]); }      // the wall with all the holes
+else if (part == "p_panel") p_panel(); else if (part == "p_board") p_board(); else if (part == "p_cell") p_cell(); else if (part == "p_ribbon") p_ribbon();
+echo(size = [W, H, D]);
