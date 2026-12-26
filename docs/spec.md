@@ -227,7 +227,7 @@ Service `7a1e0201-…` on both devices:
 | Characteristic | Use |
 |---|---|
 | `…0202` write / notify | `begin name=<image> ver=<v> size=<n> sha256=<hex>`, `abort` / `ack <offset>`, `sending <n>`, `press …`, `flashing`, `done`, `err <why>` |
-| `…0203` write without response | `u32 offset` + bytes. Up to 4 KB may be unacknowledged; after 1 s without progress the sender goes back to the last acknowledged offset |
+| `…0203` write, with or without response | `u32 offset` + bytes. Up to 4 KB may be unacknowledged; after 1 s without progress the sender goes back to the last acknowledged offset |
 | `…0204` read | `display-p5 0.4.1;remote 0.4.1` |
 
 Safeguards: the image must be for that device and panel; it is held in PSRAM and its SHA-256
