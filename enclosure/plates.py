@@ -64,3 +64,12 @@ for ax, (plate, rows) in zip(axes.flat, PLATES.items()):
     ax.set_title(f'{plate}\n{e[0]:.0f} x {e[1]:.0f} x {e[2]:.0f} mm', fontsize=10)
     ax.set_xlim(-123, 123); ax.set_ylim(-78, 78); ax.set_aspect('equal'); ax.axis('off')
 fig.tight_layout(); fig.savefig('previews/plates.png', dpi=130)
+
+# One part per file with a 10 mm hold-down brim, for an unheated bed: less plastic pulling at once, and one failure costs one part.
+BRIM, THICK = 10, 0.3   # one first layer (0.27 mm)
+os.makedirs('stl/single', exist_ok=True)
+for i, n in enumerate(['display_fit', 'display_test', 'display_tray', 'display_shell', 'display_back', 'display_stand'], 1):
+    u, m = brimmed(n)
+    if u.extents[1] > u.extents[0]: u.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 0, 1]))
+    e = u.extents; assert e[0] <= BED[1] and e[1] <= BED[0] and abs(u.bounds[0][2]) < 1e-6, n
+    u.export(f'stl/single/{i}_{n[8:]}_brim.stl'); print(n, 'x'.join(f'{v:.1f}' for v in e), 'mm with brim, watertight', u.is_watertight)

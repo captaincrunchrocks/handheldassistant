@@ -57,6 +57,9 @@ Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones
 `stl/plates/`, made by `plates.py`. Parts lie flat on the bed: **raft off, brim off**. Level the bed and clean it first. If the shell's corners
 lift, turn on a 5 mm brim in the slicer (there is about 6 mm to spare round plate 2), or set `BRIM = 5` in `plates.py`.
 
+**If parts lift off an unheated bed:** use `stl/single/` instead: one part per file with a 10 mm brim built in, printed on blue painter's tape
+wiped with isopropyl alcohol. Don't print on a textured PEI sheet made for a heated bed: cold PLA doesn't hold on it.
+
 | Plate | Parts | Size (mm) | Layer | Supports |
 |---|---|---|---|---|
 | 0 | Test: front frame, button strip | 132 × 137 × 18 | 0.2 | Off |
