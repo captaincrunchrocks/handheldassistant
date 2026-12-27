@@ -28,6 +28,13 @@ Under each finished recording the phone has Tasks, Calendar and Notes (`POST /ap
 and takes back what it had become before, except tasks that are done and a meeting's own notes. Titles, notes and
 meeting summaries are kept to two lines everywhere.
 
+## Sync with Claude, on demand
+
+The button on the phone's Today page (`POST /api/claude/sync`) starts one scheduled task of yours at claude.ai, which
+then writes to the hub through the connector. Set it up once with `bash hub/keys.sh sync`: it asks for the Fire URL and token of
+that task's [API trigger](https://code.claude.com/docs/en/routines#add-an-api-trigger). The token can only start that task and
+stays on the Pi. The hub starts it at most once every 2 minutes; every run counts against your Claude plan.
+
 ## Two directions of sharing
 
 **Device → Claude.** Any other push-to-talk clip or a meeting goes from the phone to the hub

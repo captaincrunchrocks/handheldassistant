@@ -20,6 +20,18 @@ const wait = async (f, w) => { for (let i = 0; i < 150; i++) { if (await f()) re
   const py = spawn(process.env.HUB_PYTHON || 'python3', ['-B', '-c', `
 import app, uvicorn
 app.ex.ready = lambda: True
+app.claude_ready = lambda: ready[0]
+ready = [False]
+def asked():
+    app._asked['at'] = app.time.time()
+    return {'at': app._asked['at'], 'already': False}, 200
+answers = [lambda: ({'error': 'Claude did not answer'}, 502), asked]
+app._ask_claude = lambda: answers.pop(0)()
+import threading, os
+def watch():
+    while not os.path.exists(os.environ['HUB_DB'] + '.ready'): app.time.sleep(.1)
+    ready[0] = True
+threading.Thread(target=watch, daemon=True).start()
 app.ex.shorten = lambda t: "Short: " + t[:20]
 app.ex.extract = lambda text, *a, only="", **k: {"add_tasks": [{"title": "Call Karim", "due": ""}] if only != "events" else [], "complete_task_ids": [], "add_events": [{"title": "Visit Karim", "start": "2030-01-01T10:00"}] if only == "events" else [], "reply": "Added: Call Karim"}
 app.clips.start(); uvicorn.run(app.build_app(), host="127.0.0.1", port=${port}, log_level="warning")`],
@@ -121,6 +133,12 @@ app.clips.start(); uvicorn.run(app.build_app(), host="127.0.0.1", port=${port}, 
     await api('tasks', 'POST', { title: 'Meant as a note', notes: 'with a detail' }); await p.evaluate(() => dispatchEvent(new Event('online'))); await p.click('nav [data-v=today]'); await wait(() => has('Meant as a note'), 'a task to turn into a note');
     ok(await p.isHidden('#tonote'), 'no Move to notes before a task is chosen'); await p.click('#tasks button:has-text("Meant as a note")'); await shot('tonote'); await p.click('#tonote');
     await wait(async () => { const s = await api('sync?since=0'); return s.notes.some(n => !n.deleted && n.text === 'Meant as a note\nwith a detail') && !s.tasks.some(t => !t.deleted && t.title === 'Meant as a note'); }, 'it becomes a note and leaves the tasks');
+    // Sync with Claude
+    const again = () => p.evaluate(() => dispatchEvent(new Event('online')));
+    await p.click('nav [data-v=today]'); ok(await p.isDisabled('#csync') && /keys.sh sync/.test(await p.textContent('#csyncnote')), 'Sync with Claude says how to set it up');
+    fs.writeFileSync(tmp + '/hub.db.ready', ''); await wait(async () => { await again(); return p.isEnabled('#csync'); }, 'and works once that is done');
+    await p.click('#csync'); await wait(async () => /Claude did not answer/.test(await p.textContent('#csyncnote')) && await p.isEnabled('#csync'), 'a failure is shown and can be tried again');
+    await p.click('#csync'); await wait(async () => /Claude was asked at \d\d:\d\d/.test(await p.textContent('#csyncnote')) && await p.isDisabled('#csync'), 'the page says when Claude was asked'); await shot('csync');
     // a recording put somewhere else, there and back
     const live = async k => (await api('sync?since=0'))[k].filter(x => !x.deleted), rec = p.locator('#clips li', { hasText: 'Added: Call Karim' }).last();
     await p.click('nav [data-v=recordings]'); ok(await rec.locator('.places [aria-pressed=true]').textContent() === 'Tasks', 'a recording shows where it went'); await shot('places');

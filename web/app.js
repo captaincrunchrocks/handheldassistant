@@ -146,7 +146,7 @@ async function api(path, o = {}) {
   let r;
   try { r = await fetch(hub.url.replace(/\/*$/, '/') + path, { ...o, signal: AbortSignal.timeout?.(o.ms || 20000), headers: { Authorization: 'Bearer ' + hub.token, ...o.headers } }); }
   catch { throw Error('no answer. Check the signal'); }
-  if (!r.ok) throw Object.assign(Error(r.status === 401 ? 'the token is wrong' : 'the hub answered ' + r.status), { status: r.status });
+  if (!r.ok) throw Object.assign(Error(r.status === 401 ? 'the token is wrong' : 'the hub answered ' + r.status), { status: r.status, said: r.status === 502 && (await r.json().catch(() => null))?.error });
   return r.json();
 }
 const send = (path, method, body) => api(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
@@ -192,7 +192,7 @@ async function doRefresh() {
     let s = await api('api/sync?since=' + remoteData.rev);
     if (s.rev < remoteData.rev || s.notes && !remoteData.notesOk && remoteData.rev) { remoteData.rev = 0; s = await api('api/sync?since=0'); }      // another or restored database
     if (!remoteData.rev) remoteData = { ...none(), screen: remoteData.screen };
-    remoteData.notesOk = !!s.notes; remoteData.codesOk = !!s.codes; remoteData.movesOk = !!s.moves;
+    remoteData.notesOk = !!s.notes; remoteData.codesOk = !!s.codes; remoteData.movesOk = !!s.moves; remoteData.csync = s.claude_sync || null;
     for (const k of ['tasks', 'events', 'meetings', 'notes']) {
       const m = new Map(remoteData[k].map(x => [x.id, x]));
       for (const x of s[k] || []) x.deleted ? m.delete(x.id) : m.set(x.id, x);
@@ -341,7 +341,7 @@ async function check() {
   } catch (e) { fwMsg = 'Could not check: ' + e.message; }
   renderFw();
 }
-const PHASE = { send: 'Sending to the display', relay: 'The display is sending it to the remote', 'press-remote': "Press the remote's button to install",
+const PHASE = { send: 'Sending to the display', relay: 'The display is sending it to the remote', 'press-remote': "Press the remote's button once to install. Its light blinks blue. You have 2 minutes.",
   'press-display': 'Press KEY1 on the display to install', flash: 'Installing. Keep it powered.' };
 async function install(name) {
   if (sender || rec.recording) return;
@@ -388,6 +388,7 @@ const empty = t => el('li', {}, el('span', { className: 'dim', textContent: t })
 
 function render() {
   for (const v of ['today', 'notes', 'recordings', 'device']) $(v).hidden = v !== view;
+  renderSync();
   document.querySelectorAll('nav button').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const on = state === 'on', label = on ? (shown !== null ? 'Display synced' : 'Connected') : state === 'busy' ? 'Connecting…' : 'Connect display';
@@ -491,6 +492,23 @@ async function submit(k) {
     if (editing && !e) await change(editing.k, editing.id, 'DELETE');      // turned a task into an event, or back
     editing = null; for (const i of ['title', 'day', 'clock', 'until']) $(i).value = ''; render();
   }
+}
+// Starts the user's scheduled task at Claude, which copies its tasks to the hub. They arrive with a later refresh.
+let asking = false, csyncSaid = '';
+async function claudeSync() {
+  if (asking) return;
+  asking = true; csyncSaid = ''; renderSync();
+  try { const r = await send('api/claude/sync', 'POST', {}); remoteData.csync = { on: true, at: r.at }; }
+  catch (e) { csyncSaid = 'Not started: ' + (e.status === 502 && e.said || e.message); }
+  asking = false; renderSync();
+}
+function renderSync() {
+  const c = remoteData.csync, at = c?.at * 1000, recent = at && Date.now() - at < 36e5, hm = recent && minuteISO(new Date(at)).slice(11);
+  $('csync').hidden = !hubOn(); $('csync').disabled = asking || !c?.on || Date.now() - at < 12e4;
+  $('csync').textContent = asking ? 'Asking Claude' : 'Sync with Claude';
+  const t = csyncSaid || (!hubOk ? '' : !c ? "The hub on the Pi needs its update for this button." : !c.on ? 'Not set up yet. On the Pi, run: bash ~/handheldassistant/hub/keys.sh sync'
+    : recent ? `Claude was asked at ${hm}. Changes show here a few minutes later.` : '');
+  $('csyncnote').hidden = !hubOn() || !t; $('csyncnote').textContent = t;
 }
 // For something said that became a task but was meant as a note. The note is made before the task goes.
 async function toNote() {
@@ -646,6 +664,7 @@ $('recnote').onclick = () => {
 };
 $('cancelnote').onclick = () => { noteEdit = null; $('note').value = ''; render(); };
 $('addtask').onclick = e => { e.preventDefault(); submit('tasks'); };
+$('csync').onclick = claudeSync;
 $('tonote').onclick = toNote;
 $('addevent').onclick = () => submit('events');
 function setPin(t) {

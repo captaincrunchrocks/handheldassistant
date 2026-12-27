@@ -22,7 +22,10 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -230,8 +233,52 @@ async def sync(request: Request):
     if not authed(request):
         return deny()
     since = int(request.query_params.get("since", "0"))
-    return JSONResponse({**store.changed_since(since), "codes": True, "moves": True})
+    return JSONResponse({**store.changed_since(since), "codes": True, "moves": True,
+                         "claude_sync": {"on": claude_ready(), "at": _asked["at"]}})
     # codes: recordings of kind "code" are understood; moves: /api/clips/{id}/to is there
+
+
+# "Sync with Claude": starts the user's own scheduled task at claude.ai, which brings its tasks here through the
+# connector. The address and its token come from that task's API trigger (keys.sh sync) and can only start that task.
+FIRE = re.compile(r"https://api\.anthropic\.com/v1/claude_code/routines/[A-Za-z0-9_-]+/fire")
+FIRE_GAP = 120                           # seconds between two starts: each one uses the Claude plan
+_asked = {"at": 0.0}
+_asking = threading.Lock()
+
+
+def claude_ready() -> bool:
+    return bool(FIRE.fullmatch(os.environ.get("CLAUDE_SYNC_URL", "")) and os.environ.get("CLAUDE_SYNC_TOKEN"))
+
+
+def _ask_claude() -> tuple[dict, int]:
+    with _asking:
+        if not claude_ready():
+            return {"error": "not set up"}, 501
+        if time.time() - _asked["at"] < FIRE_GAP:
+            return {"at": _asked["at"], "already": True}, 200
+        req = urllib.request.Request(os.environ["CLAUDE_SYNC_URL"], b"{}", {
+            "Authorization": "Bearer " + os.environ["CLAUDE_SYNC_TOKEN"], "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01", "anthropic-beta": "experimental-cc-routine-2026-04-01"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                r.read()
+        except urllib.error.HTTPError as e:
+            log.warning("Claude sync: answer %s", e.code)
+            return {"error": {401: "Claude refused the token", 403: "Claude refused the token", 404: "that scheduled task is gone",
+                              429: "Claude is at its limit, try later"}.get(e.code, f"Claude answered {e.code}")}, 502
+        except OSError as e:
+            log.warning("Claude sync: %s", type(e).__name__)
+            return {"error": "Claude did not answer"}, 502
+        _asked["at"] = time.time()
+        return {"at": _asked["at"], "already": False}, 200
+
+
+@mcp.custom_route("/api/claude/sync", methods=["POST"])
+async def claude_sync(request: Request):
+    if not authed(request):
+        return deny()
+    body, code = await run_in_threadpool(_ask_claude)
+    return JSONResponse(body, status_code=code)
 
 
 @mcp.custom_route("/api/screen", methods=["GET"])

@@ -247,6 +247,30 @@ async def recordings(c):
     app.store.write("INSERT INTO clips (id, kind, state, transcript) VALUES ('m3', 'ptt', 'done', 'from before')")
     check("still there" in (await to("m3", "tasks")).json()["reply"], "for a recording from before the update it says what it can't take back")
 
+    # Sync with Claude
+    ask, fires = lambda: c.post("/api/claude/sync", headers=H), []
+    class Answer:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return b"{}"
+    def fire(req, timeout):
+        fires.append(req)
+        if fail: raise app.urllib.error.HTTPError(req.full_url, fail, "", {}, None)
+        return Answer()
+    real, app.urllib.request.urlopen, fail = app.urllib.request.urlopen, fire, 0
+    check((await c.post("/api/claude/sync")).status_code == 401, "asking Claude needs the token")
+    check((await ask()).status_code == 501, "and says when it is not set up")
+    os.environ.update(CLAUDE_SYNC_URL="https://example.com/v1/claude_code/routines/trig_1/fire", CLAUDE_SYNC_TOKEN="fire-secret")
+    check((await ask()).status_code == 501 and not fires, "the token goes to no other address")
+    os.environ["CLAUDE_SYNC_URL"] = "https://api.anthropic.com/v1/claude_code/routines/trig_1/fire"
+    fail = 401
+    r = await ask()
+    check(r.status_code == 502 and "refused" in r.json()["error"] and "fire-secret" not in r.text, "a refusal is explained")
+    fail = 0
+    check((await ask()).json()["already"] is False and (await ask()).json()["already"] is True and len(fires) == 2, "two taps start it once")
+    check(fires[-1].get_header("Authorization") == "Bearer fire-secret" and (await c.get("/api/sync?since=0", headers=H)).json()["claude_sync"]["on"], "the task's own token is sent")
+    app.urllib.request.urlopen = real
+
     # two lines
     app._later.clear()
     asked = []
