@@ -40,6 +40,18 @@ async def main():
             tasks = (await c.get("/api/sync?since=0", headers=H)).json()["tasks"]
             check(any(t["id"] == tid and t["done"] for t in tasks), "PATCH done=true")
 
+            # kept off the display: still a task or a note, and Claude's edits leave it so
+            h = (await c.post("/api/tasks", headers=H, json={"title": "Paint the fence", "hidden": True})).json()
+            check(h["hidden"] is True and "Paint the fence" not in str((await c.get("/api/screen", headers=H)).json()), "a hidden task is not on the screen")
+            check(any(t["id"] == h["id"] for t in app.list_tasks()) and app.update_task(h["id"], notes="blue")["hidden"] is True, "Claude still sees it and doesn't bring it back")
+            h = (await c.patch(f"/api/tasks/{h['id']}", headers=H, json={"hidden": False})).json()
+            check(h["hidden"] is False and "Paint the fence" in str((await c.get("/api/screen", headers=H)).json()), "and it can be put back")
+            await c.delete(f"/api/tasks/{h['id']}", headers=H)
+            n = (await c.post("/api/notes", headers=H, json={"text": "Fence: two coats"})).json()
+            check(n["hidden"] is False and (await c.patch(f"/api/notes/{n['id']}", headers=H, json={"hidden": True})).json()["hidden"] is True, "a note can be hidden too")
+            await c.delete(f"/api/notes/{n['id']}", headers=H)
+            check((await c.get("/api/sync", headers=H)).json()["hides"] is True, "the pages can tell that this hub does it")
+
             url, KEY = "/mcp", "Bearer " + "s" * 30
             ini = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
                 "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}

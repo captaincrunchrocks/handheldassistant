@@ -78,7 +78,8 @@ def local_now() -> datetime:
 
 @mcp.tool(annotations=RO)
 def list_tasks(status: str = "open", due_before: str = "") -> list[dict]:
-    """List tasks. status: "open", "done" or "all". due_before: optional ISO date/datetime."""
+    """List tasks. status: "open", "done" or "all". due_before: optional ISO date/datetime.
+    hidden: the user keeps this one off the display."""
     return store.tasks(status, due_before)
 
 
@@ -196,7 +197,7 @@ def screen_doc() -> dict:
     now = local_now()
     today = now.date()
     events = [e for e in store.events(now.isoformat(timespec="minutes")[:16], (today + timedelta(days=2)).isoformat())]
-    tasks = store.tasks("open")
+    tasks = [t for t in store.tasks("open") if not t["hidden"]]
     pins = store.pins()
     return {
         "rev": store.rev(),
@@ -233,9 +234,9 @@ async def sync(request: Request):
     if not authed(request):
         return deny()
     since = int(request.query_params.get("since", "0"))
-    return JSONResponse({**store.changed_since(since), "codes": True, "moves": True,
+    return JSONResponse({**store.changed_since(since), "codes": True, "moves": True, "hides": True,
                          "claude_sync": {"on": claude_ready(), "at": _asked["at"]}})
-    # codes: recordings of kind "code" are understood; moves: /api/clips/{id}/to is there
+    # codes: recordings of kind "code" are understood; moves: /api/clips/{id}/to is there; hides: "hidden" is kept
 
 
 # "Sync with Claude": starts the user's own scheduled task at claude.ai, which brings its tasks here through the

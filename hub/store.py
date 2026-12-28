@@ -17,7 +17,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT DEFAULT '', due TEXT DEFAULT '',
-  priority INTEGER DEFAULT 1, done INTEGER DEFAULT 0, done_at TEXT DEFAULT '',
+  priority INTEGER DEFAULT 1, done INTEGER DEFAULT 0, done_at TEXT DEFAULT '', hidden INTEGER DEFAULT 0,
   source TEXT DEFAULT '', created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL, "end" TEXT DEFAULT '',
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS meetings (
   transcript TEXT DEFAULT '', summary TEXT DEFAULT '', decisions TEXT DEFAULT '[]',
   action_task_ids TEXT DEFAULT '[]', action_items TEXT DEFAULT '[]', created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS notes (
-  id TEXT PRIMARY KEY, text TEXT NOT NULL, short TEXT DEFAULT '', at TEXT DEFAULT '', source TEXT DEFAULT '',
+  id TEXT PRIMARY KEY, text TEXT NOT NULL, short TEXT DEFAULT '', at TEXT DEFAULT '', source TEXT DEFAULT '', hidden INTEGER DEFAULT 0,
   created_at TEXT, updated_at TEXT, rev INTEGER, deleted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pins (
   id TEXT PRIMARY KEY, text TEXT NOT NULL, source TEXT DEFAULT '', expires_at TEXT DEFAULT '',
@@ -47,11 +47,11 @@ CREATE INDEX IF NOT EXISTS pins_rev ON pins(rev);
 """
 
 TABLES = {
-    "tasks": ["title", "notes", "due", "priority", "done", "done_at", "source"],
+    "tasks": ["title", "notes", "due", "priority", "done", "done_at", "source", "hidden"],     # hidden: kept off the display
     "events": ["title", "start", "end", "location", "notes", "source"],
     "meetings": ["title", "started_at", "ended_at", "transcript", "summary", "decisions", "action_task_ids",
                  "action_items"],
-    "notes": ["text", "short", "at", "source"],     # the user's own: no connector tool. short: two lines, when text is longer
+    "notes": ["text", "short", "at", "source", "hidden"],     # the user's own: no connector tool. short: two lines, when text is longer
     "pins": ["text", "source", "expires_at"],
 }
 
@@ -75,9 +75,11 @@ class Store:
         with self.lock:
             self.db.executescript(SCHEMA)
             # databases from before these columns existed
-            for table, col, default in (("meetings", "action_items", "'[]'"), ("notes", "short", "''"), ("clips", "made", "''")):
+            for table, col, kind in (("meetings", "action_items", "TEXT DEFAULT '[]'"), ("notes", "short", "TEXT DEFAULT ''"),
+                                     ("clips", "made", "TEXT DEFAULT ''"), ("tasks", "hidden", "INTEGER DEFAULT 0"),
+                                     ("notes", "hidden", "INTEGER DEFAULT 0")):
                 if col not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
-                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT {default}")
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
             self.db.execute("INSERT OR IGNORE INTO meta VALUES ('rev', '0')")
             self.db.commit()
 
@@ -105,7 +107,7 @@ class Store:
         if row is None:
             return None
         d = dict(row)
-        for k in ("done", "deleted"):
+        for k in ("done", "deleted", "hidden"):
             if k in d:
                 d[k] = bool(d[k])
         for k in JSON_FIELDS:
@@ -123,6 +125,8 @@ class Store:
         for k in JSON_FIELDS:
             if k in data and not isinstance(data[k], str):
                 data[k] = json.dumps(data[k], ensure_ascii=False)
+        if "hidden" in data:
+            data["hidden"] = 1 if data["hidden"] else 0
         id_ = str(fields.get("id") or new_id())
         ts = now_utc()
         with self.lock:
@@ -151,6 +155,8 @@ class Store:
         for k in JSON_FIELDS:
             if k in data and not isinstance(data[k], str):
                 data[k] = json.dumps(data[k], ensure_ascii=False)
+        if "hidden" in data:
+            data["hidden"] = 1 if data["hidden"] else 0
         if table == "notes" and "text" in data:
             data.setdefault("short", "")         # the old two lines no longer fit
         if self.get(table, id_) is None:

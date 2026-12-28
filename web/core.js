@@ -83,6 +83,7 @@ const p2 = n => String(n).padStart(2, '0');
 export const dayISO = (d = new Date()) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 export const minuteISO = (d = new Date()) => `${dayISO(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
 
+export const MAX_TASKS = 36, MAX_NOTES = 12;                // what the display is sent; the rest waits its turn
 export const sortTasks = l => l.filter(t => !t.done).sort((a, b) =>
   (b.priority === 2) - (a.priority === 2) || (a.due || '~').localeCompare(b.due || '~'));
 
@@ -95,12 +96,12 @@ export function dueLabel(s, now = new Date()) {
 // go on by itself when the phone is away. The first line is the clock.
 export function screenText(tasks, events, pin, now = new Date(), notes = []) {
   const one = (s, n = 90) => { const c = [...String(s).replace(/\s+/g, ' ').trim()]; return c.length > n && n > 90 ? c.slice(0, n).join('') + '…' : c.slice(0, n).join(''); }, to = new Date(now); to.setDate(to.getDate() + 6);
-  const from = dayISO(now), end = dayISO(to), open = sortTasks(tasks), l = ['N ' + minuteISO(now)];
+  const from = dayISO(now), end = dayISO(to), open = sortTasks(tasks).filter(t => !t.hidden), l = ['N ' + minuteISO(now)];
   if (pin) l.push('P ' + one(pin));
   for (const e of events.filter(e => e.start.slice(0, 10) <= end && (e.end || e.start).slice(0, 10) >= from).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 60))
     l.push(`V ${e.start.slice(0, 16)} ${(e.end || '-').slice(0, 16)} ${one(e.title)}`);
   l.push('M ' + open.length);
-  for (const t of open.slice(0, 36)) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}${t.due ? '\t' + dueLabel(t.due, now) : ''}`);
+  for (const t of open.slice(0, MAX_TASKS)) l.push(`T ${t.priority === 2 ? '! ' : ''}${one(t.title)}${t.due ? '\t' + dueLabel(t.due, now) : ''}`);
   for (const x of notes) l.push(`S ${one(x.when)}\t${one(x.text, 500)}`);
   return l.join('\n');
 }
@@ -147,7 +148,7 @@ export function twoLines(text, n = 75) {
   const t = String(text).replace(/\s+/g, ' ').trim();
   return t.length <= n ? t : t.slice(0, n - 1).replace(/\s+\S*$/, '').replace(/[\s.,;:،؛]+$/, '') + '…';
 }
-export const latestNotes = (notes, count = 12) => [...notes].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, count).map(({ at, text, short }) => {
+export const latestNotes = (notes, count = MAX_NOTES) => notes.filter(n => !n.hidden).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, count).map(({ at, text, short }) => {
   const d = new Date(at);
   return { text: short || twoLines(text), when: d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' ' + minuteISO(d).slice(11) };
 });

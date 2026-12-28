@@ -60,7 +60,7 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
  <p class="dim" id="offline" role="status" hidden style="margin:0 2px 12px"></p>
  <form class="card" id="add"><label for="title">Task or event</label><input id="title" autocomplete="off" dir="auto" enterkeyhint="done">
   <div class="row"><label style="flex-basis:100%">Date<input type="date" id="day"></label><label>From<input type="time" id="clock"></label><label>To<input type="time" id="until"></label></div>
-  <div class="row"><button class="main" id="addtask">Add task</button><button type="button" id="addevent">Add event</button></div><button type="button" class="wide" id="tonote" style="margin-top:10px" hidden>Move to notes</button></form>
+  <div class="row"><button class="main" id="addtask">Add task</button><button type="button" id="addevent">Add event</button></div><button type="button" class="wide" id="tonote" style="margin-top:10px" hidden>Move to notes</button><button type="button" class="wide" id="hidetask" style="margin-top:10px" hidden></button></form>
  <button type="button" class="wide" id="csync" style="margin-top:12px" hidden></button>
  <p class="dim" id="csyncnote" role="status" hidden style="margin:8px 2px 0"></p>
  <h2>Calendar</h2><ul id="events"></ul>
@@ -72,7 +72,7 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
 <section id="notes" hidden>
  <div class="head"><h1>Notes</h1><button class="pill link"></button></div>
  <form class="card" id="noteform"><label for="note">New note</label><textarea id="note" rows="3" dir="auto" style="margin-top:3px;resize:vertical"></textarea>
-  <div class="row"><button class="main" id="savenote"></button><button type="button" id="recnote"></button><button type="button" id="cancelnote" hidden>Cancel</button></div></form>
+  <div class="row"><button class="main" id="savenote"></button><button type="button" id="recnote"></button><button type="button" id="cancelnote" hidden>Cancel</button></div><button type="button" class="wide" id="hidenote" style="margin-top:10px" hidden></button></form>
  <p class="dim" style="margin:10px 2px 16px">Type it, or tap Record note and talk to the remote. You can also hold the remote's button and start with "note" or "ملاحظة". Notes don't become tasks, and Claude can't look them up in a chat. A long note is sent to Claude once, only to make its two-line version; the full text stays under Show all.</p>
  <p class="dim warn" id="noteold" hidden style="margin:0 2px 16px">The hub on the Pi needs its update for notes. They are kept on this phone until then.</p>
  <ul id="notelist"></ul>
@@ -108,6 +108,8 @@ pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}su
  <form class="card" id="hubform"><p class="dim">Optional. The hub turns speech into tasks and shares them with Claude. Without it, tasks stay on this phone. It needs an https:// address.</p>
   <div class="row"><label style="flex-basis:100%">Address<input id="huburl" type="url" placeholder="https://hub.example.com" autocapitalize="none" autocorrect="off"></label><label style="flex-basis:100%">Token<input id="hubtoken" type="password" autocomplete="off"></label></div>
   <div class="row"><button class="main">Save and connect</button><button type="button" id="huboff">Turn off</button></div><p class="dim" id="hubstate" style="margin-top:10px"></p></form>
+ <h2>Manage from a computer</h2>
+ <div class="card"><p class="dim" style="margin-bottom:10px">The Manage page chooses which tasks and notes are on the display, and edits them, from any browser. It needs the hub.</p><button type="button" id="copymanage">Copy its address</button></div>
  <details class="card" style="margin-top:24px"><summary>Log</summary><button id="copylog">Copy log</button><pre id="log"></pre></details>
 </section>
 </main>

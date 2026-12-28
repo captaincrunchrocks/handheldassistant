@@ -192,7 +192,11 @@ async function doRefresh() {
     let s = await api('api/sync?since=' + remoteData.rev);
     if (s.rev < remoteData.rev || s.notes && !remoteData.notesOk && remoteData.rev) { remoteData.rev = 0; s = await api('api/sync?since=0'); }      // another or restored database
     if (!remoteData.rev) remoteData = { ...none(), screen: remoteData.screen };
-    remoteData.notesOk = !!s.notes; remoteData.codesOk = !!s.codes; remoteData.movesOk = !!s.moves; remoteData.csync = s.claude_sync || null;
+    remoteData.notesOk = !!s.notes; remoteData.codesOk = !!s.codes; remoteData.movesOk = !!s.moves; remoteData.hidesOk = !!s.hides; remoteData.csync = s.claude_sync || null;
+    for (const n of s.notes || []) if (n.deleted) {                      // deleted on the Manage page: its audio is still here
+      const c = (await clipsRead, clips).find(c => c.hid === n.id && c.kind === 'note' && !c.gone);
+      if (c) { Object.assign(c, { gone: true, reply: 'This note was deleted. Its recording is still on this phone.' }); await db('clips', 'readwrite', st => st.put({ ...c, prog: undefined })); }
+    }
     for (const k of ['tasks', 'events', 'meetings', 'notes']) {
       const m = new Map(remoteData[k].map(x => [x.id, x]));
       for (const x of s[k] || []) x.deleted ? m.delete(x.id) : m.set(x.id, x);
@@ -421,9 +425,9 @@ function renderLists() {
   const ts = sortTasks(d.tasks);
   $('tasks').replaceChildren(...ts.length ? ts.map(t => row('tasks', t, el('button', { className: 'plain', ariaLabel: 'Mark done: ' + t.title, onclick: async () => {
     if (await change('tasks', t.id, 'PATCH', { done: true })) toast('Done: ' + t.title, 'Undo', () => change('tasks', t.id, 'PATCH', { done: false })); } }, el('span', { className: 'box' })),
-    [when(t.due), { claude: 'from Claude', meeting: 'from a meeting', voice: 'by voice' }[t.source]].filter(Boolean).join(' · '))) : [empty('No open tasks')]);
+    [when(t.due), { claude: 'from Claude', meeting: 'from a meeting', voice: 'by voice' }[t.source], t.hidden && 'not on the display'].filter(Boolean).join(' · '))) : [empty('No open tasks')]);
   if (document.activeElement !== $('pin')) $('pin').value = pinNow;
-  $('tonote').hidden = editing?.k !== 'tasks';
+  $('tonote').hidden = editing?.k !== 'tasks'; hideButton($('hidetask'), editing?.k === 'tasks' && d.tasks.find(t => t.id === editing.id));
   $('addtask').textContent = editing?.k === 'tasks' ? 'Save task' : 'Add task'; $('addevent').textContent = editing?.k === 'events' ? 'Save event' : 'Add event';
 }
 // Notes have their own page: written down as they are, no Claude. A spoken one shares its id with its recording.
@@ -438,7 +442,7 @@ function renderNotes() {
   const key = JSON.stringify([l, playing, clips.map(c => [c.hid, c.to]), moving, remoteData.movesOk, [...full], open, wait.map(c => [c.id, state(c)]), noteEdit]);
   if (key === renderNotes.key) return;
   renderNotes.key = key;
-  $('savenote').textContent = noteEdit ? 'Save changes' : 'Save note'; $('cancelnote').hidden = !noteEdit;
+  $('savenote').textContent = noteEdit ? 'Save changes' : 'Save note'; $('cancelnote').hidden = !noteEdit; hideButton($('hidenote'), l.find(n => n.id === noteEdit));
   const waiting = wait.map(c => el('li', { style: 'flex-wrap:wrap;padding-block:10px;gap:2px 6px' },
     el('small', { style: 'flex:1', textContent: `${when(minuteISO(new Date(c.start)))} · ${mmss(c.packets * 0.02)}` }),
     el('button', { className: 'plain', textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }),
@@ -447,7 +451,7 @@ function renderNotes() {
     el('p', { className: 'dim', style: 'flex-basis:100%', textContent: state(c) }),
     playing === c.id ? el('audio', { controls: true, src: playURL, autoplay: true }) : null));
   $('notelist').replaceChildren(...waiting, ...l.length ? l.map(n => { const c = clipOf(n); return el('li', { style: 'flex-wrap:wrap;padding-block:10px;gap:2px 6px' },
-    el('small', { style: 'flex:1', textContent: when(minuteISO(new Date(n.at))) }),
+    el('small', { style: 'flex:1', textContent: when(minuteISO(new Date(n.at))) + (n.hidden ? ' · not on the display' : '') }),
     c ? el('button', { className: 'plain', textContent: playing === c.id ? 'Close' : 'Play', onclick: () => play(c) }) : null,
     el('button', { className: 'plain', textContent: 'Edit', onclick: () => { noteEdit = n.id; $('note').value = n.text; $('note').focus(); render(); } }),
     el('button', { className: 'plain', textContent: 'Delete', onclick: () => removeNote(n) }),
@@ -509,6 +513,16 @@ function renderSync() {
   const t = csyncSaid || (!hubOk ? '' : !c ? "The hub on the Pi needs its update for this button." : !c.on ? 'Not set up yet. On the Pi, run: bash ~/handheldassistant/hub/keys.sh sync'
     : recent ? `Claude was asked at ${hm}. Changes show here a few minutes later.` : '');
   $('csyncnote').hidden = !hubOn() || !t; $('csyncnote').textContent = t;
+}
+// Kept, but not sent to the display. The Manage page does this for many at once.
+function hideButton(b, x) { b.hidden = !x || hubOn() && !remoteData.hidesOk; b.textContent = x?.hidden ? 'Put on the display' : 'Take off the display'; }
+async function hide(k, id) {
+  const x = data()[k].find(x => x.id === id);
+  if (!x) return;
+  const was = x.hidden;
+  await change(k, id, 'PATCH', { hidden: !was }); toast(was ? 'Back on the display' : 'Off the display. It is still in your list');
+  if (k === 'tasks') { editing = null; for (const i of ['title', 'day', 'clock', 'until']) $(i).value = ''; } else { noteEdit = null; $('note').value = ''; }
+  render();
 }
 // For something said that became a task but was meant as a note. The note is made before the task goes.
 async function toNote() {
@@ -665,7 +679,8 @@ $('recnote').onclick = () => {
 $('cancelnote').onclick = () => { noteEdit = null; $('note').value = ''; render(); };
 $('addtask').onclick = e => { e.preventDefault(); submit('tasks'); };
 $('csync').onclick = claudeSync;
-$('tonote').onclick = toNote;
+$('tonote').onclick = toNote; $('hidetask').onclick = () => hide('tasks', editing?.id); $('hidenote').onclick = () => hide('notes', noteEdit);
+$('copymanage').onclick = () => copy(new URL('manage.html', location.href).href);
 $('addevent').onclick = () => submit('events');
 function setPin(t) {
   if (hubOn()) {
@@ -692,7 +707,7 @@ $('copylog').onclick = () => copy(lines.join('\n'));
 $('nobt').hidden = !!navigator.bluetooth;
 navigator.storage?.persist?.().catch(() => {});
 render(); check();
-dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); sendClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
+const clipsRead = dbp.then(() => db('clips', 'readonly', s => s.getAll())).then(c => { clips = c; renderClips(); sendClips(); }).catch(e => { log('Recordings: ' + e); toast('This browser cannot store recordings'); });
 refresh();
 setInterval(() => { if (rec.recording || state === 'on') render(); }, 1000);
 setInterval(() => { if (!document.hidden) refresh(); }, 30000);

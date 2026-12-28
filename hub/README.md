@@ -28,6 +28,13 @@ Under each finished recording the phone has Tasks, Calendar and Notes (`POST /ap
 and takes back what it had become before, except tasks that are done and a meeting's own notes. Titles, notes and
 meeting summaries are kept to two lines everywhere.
 
+## Choosing what is on the display
+
+`web/manage.html`, next to the phone page, works in any browser: address and token once, then it lists the tasks and
+notes that are on the display and those that are not, and adds, edits, finishes and deletes them. "Take off" sets
+`hidden` on a task or note (`PATCH /api/tasks/{id}` or `/api/notes/{id}`). It stays in the list, Claude still sees a
+hidden task, and Claude's edits don't bring it back. The display itself changes when the phone page is next connected to it.
+
 ## Sync with Claude, on demand
 
 The button on the phone's Today page (`POST /api/claude/sync`) starts one scheduled task of yours at claude.ai, which
