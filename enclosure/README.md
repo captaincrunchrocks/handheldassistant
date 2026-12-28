@@ -1,4 +1,4 @@
-# Cases: display v0.9, remote v0.6 (black PLA)
+# Cases: display v0.9.1, remote v0.6 (black PLA)
 
 **v0.9 changes how the display's cover is fixed.** Uses #4 × 1/2" flat-head wood screws (from the 347-piece kit, item 67621). Not printed yet.
 
@@ -7,6 +7,9 @@
 | Edge screws went in sideways, between the layers, into lugs on the cover: the lugs split and broke off | **No lugs.** Six screws go through the cover, straight down the layers of the 8 mm top and bottom walls |
 | Lip and lugs tore off the cover: the slicer had left open infill under them | Ribs 2.2 to 2.4 mm wide with a sloped foot, tied to the lip; **print the cover and tray with a solid floor** (settings below) |
 | 2.2 mm pilot holes | 2.4 mm, with a lead-in. `1_screw_test` tries 2.2, 2.4 and 2.6 |
+
+| Glass free to move 2.3 mm each way, centred by eye with foam strips | **Sloped rim inside the frame.** The glass goes in with 2.3 mm free all round, slides down the slope and ends up centred with 0.4 mm free. No glue. Its corners touch nothing |
+| 0.5 mm foam in a 0.6 mm space: the glass could rattle | 1 mm soft foam, squeezed to about 0.6 mm by the tray; three posts and the middle wall let the cover hold the tray down |
 
 **Shell and cover must both be v0.9.** Tray (better reprinted: wider feet, 2.4 mm holes), keys, clamps and stand of v0.8 fit. The case is 6.8 mm taller.
 The old shell and cover are in `archive_v0.8/`. The remote is unchanged.
@@ -24,6 +27,7 @@ v0.6 is in `archive_v0.6/`; its keys, stand and back do not fit v0.9. **Don't pr
 ![both devices](previews/hero.png)
 ![display, exploded](previews/display_exploded.png)
 ![display, inside: board held by four clamps](previews/display_inside.png)
+![sloped rim round the glass, cut through the side](previews/display_rim.png)
 ![back cover, ribs](previews/display_back_inside.png)
 ![remote, exploded](previews/remote_exploded.png)
 
@@ -51,7 +55,8 @@ Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones
 
 0. **`single/1_screw_test`**: drive a screw through the small cover piece into each of the three holes (notches: 1 = 2.2, 2 = 2.4, 3 = 2.6 mm). If 2.4 splits or
    strips, change `s_pilot` in `display.scad`. Then try to snap the rib off the cover piece: it must not peel.
-1. **`plate_0_screen_fit` first** (front frame and button strip). Lay the glass in the frame: it must drop in with about 2 mm free all round.
+1. **`plate_0_screen_fit` first** (front frame and button strip). Lay the glass in the frame: let go of it off-centre: it must slide down
+   the sloped rim, lie flat, and move less than 1 mm in total each way. Lies on the slope → `seat` in `display.scad` up by 0.2; moves more → down by 0.2.
    For the remote, `remote_test`: on the plate, lay the dev board (pins up), 650 mAh cell, charger
    and mic in their pockets. Push the slide switch's body into the small slot. The round hole is 2 mm
    smaller than the button cap. Hold the `display_test` strip against the EE04's button edge: USB, three keys,
@@ -110,9 +115,10 @@ Its own USB ports are inside: open the case and **unplug the cell** before using
 
 ## Display
 
-1. Panel face down in the shell, ribbon in the notch in the lower wall. Look at it from the front and centre the picture
-   in the window, then fill the gap round the glass with strips of soft foam (never hard plastic) so it stays there. 0.5 mm foam on the edge of its back.
-2. Tray in, resting on the step in the shell, ribbon folded round its notch, joiner lying flat. Tape its corners.
+1. Panel face down in the shell, ribbon in the notch in the lower wall. Let it slide down the sloped rim until it lies flat; tap the shell
+   lightly, never push the glass. From the front the picture must be centred. No glue.
+2. Strips of **1 mm soft foam** on the underside of the tray, 5 mm wide, 3 to 8 mm in from its edges: whole left, right and top edge, and the bottom edge
+   except within 20 mm of the ribbon. The sticky side goes on the tray, never on the glass. Tray in, resting on the step in the shell, ribbon folded round its notch, joiner lying flat. Tape its corners.
 3. Three keys into their holes from inside, then the EE04 on its four pegs. Put a clamp at each corner, its foot on the board
    round the hole, and drive in one screw each until the head is level with the clamp. Stop there, then press each key: it must click and spring back. Fold the long ribbon once at 45° and lay it
    in the middle strip. No sharp creases.

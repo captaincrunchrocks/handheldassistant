@@ -24,10 +24,15 @@ for d in P:
 # Not a mirror image: from the back (component side, USB at the top) the EE04's controls are on the left, i.e. at low X
 b, sh = M["display", "p_board"], M["display", "shell"]; left = b.bounds.mean(0)[0] < sh.bounds.mean(0)[0]
 bad += not left; print(f"{'ok  ' if left else 'BAD '} display: board side matches Seeed's file")
-# The glass must have at least 2 mm of free space on every side
-for v in ((2, 2), (2, -2), (-2, 2), (-2, -2)):
-    m = M["display", "p_panel"].copy(); m.apply_translation([*v, 0.05]); x = trimesh.boolean.intersection([m, M["display", "shell"]], engine="manifold")
-    hit = not x.is_empty and x.volume > 0.05; bad += hit; print(f"{'BAD ' if hit else 'ok  '} display: panel free at {v} mm")
+# The glass: 2 mm of room where it goes in, slides down the sloped rim, and can't move more than 0.5 mm once seated
+def glass(x, y, z):
+    m = M["display", "p_panel"].copy(); m.apply_translation([x, y, z]); x = trimesh.boolean.intersection([m, M["display", "shell"]], engine="manifold")
+    return not x.is_empty and x.volume > 0.02
+for sx, sy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+    hit = any(glass(sx * o, sy * o, z) for z in (0.05, 0.4, 0.8, 1.2, 1.6, 1.85, 4) for o in [min(2.2, 0.3 + z)]); bad += hit
+    print(f"{'BAD ' if hit else 'ok  '} display: panel starts 2 mm off and slides to the middle, corner {sx, sy}")
+for v in ((0.5, 0), (-0.5, 0), (0, 0.5), (0, -0.5)):
+    held = glass(*v, 0.02); bad += not held; print(f"{'ok  ' if held else 'BAD '} display: seated panel stopped before {v} mm")
 # Screws: they bite only in tray and shell, touch nothing bought, and no tip comes out near the glass or the cell
 sc = M["display", "p_screws"]
 for q in ("p_panel", "p_cell", "p_board", "p_ribbon", "back", "clamps", "keys"):
@@ -38,7 +43,7 @@ for one in sc.split():
     gap = min(trimesh.proximity.closest_point(M["display", q], one.vertices)[1].min() for q in ("p_panel", "p_cell")); poor = x.is_empty or x.volume < 8 or gap < 1.0; bad += poor
     print(f"{'BAD ' if poor else 'ok  '} display: screw at {one.centroid.round(0).tolist()} grips {0 if x.is_empty else x.volume:.0f} mm3 of plastic, {gap:.1f} mm from glass or cell")
 # Can each rigid part be lowered into place past the parts already there? (x shift allowed where it goes in at an angle)
-ORDER = {"display": [("p_panel", ["shell"], 0), ("p_panel", ["shell"], 2), ("p_panel", ["shell"], -2), ("tray", ["shell", "p_panel"], 0), ("p_board", ["shell", "tray", "keys"], 0), ("p_cell", ["shell", "tray", "p_board"], 0), ("clamps", ["shell", "tray", "keys", "p_board"], 0), ("back", ["shell", "tray", "keys", "p_board", "p_cell", "clamps"], 0)],
+ORDER = {"display": [("p_panel", ["shell"], 0), ("tray", ["shell", "p_panel"], 0), ("p_board", ["shell", "tray", "keys"], 0), ("p_cell", ["shell", "tray", "p_board"], 0), ("clamps", ["shell", "tray", "keys", "p_board"], 0), ("back", ["shell", "tray", "keys", "p_board", "p_cell", "clamps"], 0)],
          "remote": [("p_slide", ["tub"], None), ("p_cell", ["tub"], 1.4), ("deck", ["tub", "p_cell", "p_tp", "p_slide"], 0), ("p_board", ["tub", "deck"], 1.4)]}
 for d in ORDER:
     for p, there, dx in ORDER[d]:

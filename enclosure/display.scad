@@ -1,4 +1,4 @@
-// Desk assistant v0.9 - DISPLAY case: EE04 board + Waveshare 5.83" panel with its extension
+// Desk assistant v0.9.1 - DISPLAY case: EE04 board + Waveshare 5.83" panel with its extension
 // ribbon + 854985 cell (4000 mAh). Plastic electronics case, FDM print in black PLA. Units mm.
 // Sizes: [K] Seeed's KiCad file, [D] datasheet, [P] measured from photos on a 10 mm grid,
 // [E] estimate, no photo shows it: check before printing.
@@ -25,6 +25,7 @@ act = 1.45;                            // how far the buttons stick out [K]
 h_usb = 2.7; h_key = 2.0; h_pwr = 1.75; h_parts = 6.2;                          // above the board [E]
 
 gap = 2.3;                             // free space round the panel, each side (v0.6 had 0.3: too tight for bare glass)
+seat = 0.4;                            // free space at the foot of the sloped rim: the glass slides down the slope and ends up centred, without glue
 ledge = 1.0;                           // step the tray sits on, so that it never loads the glass
 wm = 0.7;                              // window is this much bigger than the active area, each side
 wl = 2.6; wb = 8.0; c = gap + ledge;   // side walls; top and bottom walls, thick enough to carry the case screws. Walls beside the tray; beside the panel they are 1 mm thicker
@@ -59,12 +60,16 @@ module shell() difference() {
   union() {
     difference() {
       rb(W, H, D - back_t, 5.5);
-      in() translate([ledge, ledge, zp]) cube([Li - 2 * ledge, Hi - 2 * ledge, D]);             // panel, with room all round
+      in() hull() {                                                                             // sloped rim: gap wide where the glass goes in, seat wide at the bottom
+        translate([c - seat, c - seat, zp]) cube([pw + 2 * seat, ph + 2 * seat, 0.01]);
+        translate([ledge, ledge, zt]) cube([Li - 2 * ledge, Hi - 2 * ledge, 0.01]);
+      }
+      in() for (x = [c, c + pw], y = [c, c + ph]) translate([x, y, zp]) cylinder(d = 4, h = D);   // nothing touches the glass's corners
       in() translate([0, 0, zt]) rb(Li, Hi, D, 1.5);                                            // tray and electronics
-      if (win > 0) in() translate([ledge, ledge, face]) cube([Li - 2 * ledge, Hi - 2 * ledge, 2]);
+      if (win > 0) in() translate([c - seat, c - seat, face]) cube([pw + 2 * seat, ph + 2 * seat, 1.01]);
       in() translate([c + (pw - aw) / 2 - wm, c + a_bot - wm, -1]) rb(aw + 2 * wm, ah + 2 * wm, 9, 1);
       in() translate([c + (pw - aw) / 2 - wm, c + a_bot - wm, 0]) hull() { translate([0, 0, 1.2]) rb(aw + 2 * wm, ah + 2 * wm, 0.1, 1); translate([-1.2, -1.2, -0.01]) rb(aw + 2 * wm + 2.4, ah + 2 * wm + 2.4, 0.01, 2.2); }
-      in() translate([c + tail_x - 11, 0, zp]) cube([22, 3, D]);                                // no ledge where the ribbon folds
+      in() translate([c + tail_x - 11, 0, zp]) cube([22, c + 0.2, D]);                                // no ledge where the ribbon folds
     }
   }
   case_screw() { cylinder(d = s_pilot, h = s_l + 1.5); translate([0, 0, back_t]) translate([0, 0, -0.01]) cylinder(d1 = 3.8, d2 = s_pilot, h = 0.7); }   // pilot with a lead-in, so the rim doesn't swell
@@ -81,6 +86,7 @@ module tray() difference() {
     in() translate([0.3, 0.3, zt]) rb(Li - 0.6, Hi - 0.6, tray_t, 1.3);
     in() translate([0, 0, zc - 0.01]) {
       translate([cx + bay_w, 8, 0]) cube([1.6, Hi - 16, cav - 0.15]);                          // wall between cell and ribbon
+      for (p = [[3, 2.8], [3, Hi - 6.8], [Li - 7, 2.8]]) translate([p[0], p[1], 0]) cube([4, 4, cav - 0.15]);   // the cover holds the tray down on the foam
       for (x = [12, 34]) { translate([x, cy - 1.2, 0]) cube([10, 1.2, 8]); translate([x, cy + 87, 0]) cube([10, 1.6, 8]); }
       for (h = holes) translate([bx - h[0], by - h[1], 0]) { cylinder(d1 = 8, d2 = 6, h = 1.2); cylinder(d = 6, h = stand_h); cylinder(d = 2.2, h = stand_h + 1.4); }   // locating pegs
       for (y = [30, 62]) translate([bx - 25, by - y, 0]) cylinder(d = 5, h = 0.6);
@@ -105,6 +111,7 @@ module back() difference() {
   }
   case_screw() { translate([0, 0, -1]) cylinder(d = s_free, h = back_t + 2); csk(); }
   in() for (p = cl) translate([p[0] - 4.1, p[1] - (p[2] > 0 ? 9 : 4), 0]) cube([8.2, 13, cl_top + 0.3]);   // room for the clamps
+  in() translate([Li - 7.5, 2.3, 0]) cube([5, 5, D - back_t]);                                // and for the tray's corner post
   in() for (j = [0:5]) translate([bx - 34 + j * 5, by - 62, 0]) rb(1.6, 26, D + 1, 0.79);
   for (i = [0:4]) translate([14, H - 24 - i * 3.2, D - 0.5]) cube([52 - i * 9, 1.2, 1]);
 }
