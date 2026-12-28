@@ -1,17 +1,25 @@
-# Cases: display v0.8, remote v0.6 (black PLA)
+# Cases: display v0.9, remote v0.6 (black PLA)
 
-**v0.8 redraws the display case after the first print**, for #4 × 1/2" flat-head wood screws (from the 347-piece kit, item 67621).
-The remote is unchanged. Not printed yet. v0.7 was the same case for M2 × 6 screws: don't mix its parts with v0.8.
+**v0.9 changes how the display's cover is fixed.** Uses #4 × 1/2" flat-head wood screws (from the 347-piece kit, item 67621). Not printed yet.
 
-| First print (v0.6.1) | v0.8 |
+| v0.8, printed | v0.9 |
+|---|---|
+| Edge screws went in sideways, between the layers, into lugs on the cover: the lugs split and broke off | **No lugs.** Six screws go through the cover, straight down the layers of the 8 mm top and bottom walls |
+| Lip and lugs tore off the cover: the slicer had left open infill under them | Ribs 2.2 to 2.4 mm wide with a sloped foot, tied to the lip; **print the cover and tray with a solid floor** (settings below) |
+| 2.2 mm pilot holes | 2.4 mm, with a lead-in. `1_screw_test` tries 2.2, 2.4 and 2.6 |
+
+**Shell and cover must both be v0.9.** Tray (better reprinted: wider feet, 2.4 mm holes), keys, clamps and stand of v0.8 fit. The case is 6.8 mm taller.
+The old shell and cover are in `archive_v0.8/`. The remote is unchanged.
+
+| First print (v0.6.1) | Since v0.8 |
 |---|---|
 | Screen too tight: 0.3 mm free on each side | **2.3 mm free on each side.** The tray now sits on a step in the shell, so it doesn't load the glass |
 | Board loose on four pegs, so the buttons didn't press properly | **Four screwed clamps.** Pegs in the EE04's corner holes locate it; the screws go beside the board, because they are too thick for its holes |
-| Back soft and flexible: plain 2 mm sheet, 5 screws | **3 mm with 3.5 mm ribs** and a deep locating lip, 6 screws. Calculated 4.5 to 5 times stiffer than the plain sheet (cross-section only) |
-| Tray 1.2 mm, front face 1.6 mm, walls 2.4 mm | Tray 2 mm, front face 2 mm, side walls 2.6 mm, top and bottom 4.6 mm (1 mm more beside the glass) |
+| Back soft and flexible: plain 2 mm sheet, 5 screws | **3 mm with 3.5 mm ribs** and a deep locating lip, 6 screws |
+| Tray 1.2 mm, front face 1.6 mm, walls 2.4 mm | Tray 2 mm, front face 2 mm, side walls 2.6 mm, top and bottom 8 mm (1 mm more beside the glass) |
 | Brim built into the plates | **No raft, no brim** |
 
-v0.6 is in `archive_v0.6/`; its keys, stand and back do not fit v0.8. **Don't print v0.5 or older.**
+v0.6 is in `archive_v0.6/`; its keys, stand and back do not fit v0.9. **Don't print v0.5 or older.**
 
 ![both devices](previews/hero.png)
 ![display, exploded](previews/display_exploded.png)
@@ -22,7 +30,7 @@ v0.6 is in `archive_v0.6/`; its keys, stand and back do not fit v0.8. **Don't pr
 | | v0.5 | v0.6 | |
 |---|---|---|---|
 | Remote | 85.6 × 43.7 × 33.4 mm | **77.2 × 33.6 × 31.2 mm** (cap 0.8 mm higher) | 35 % less volume |
-| Display | 133.0 × 107.1 × 15.0 mm, no usable battery space | 130.8 × 105.7 × 16.6 mm; **v0.8: 137.2 × 115.3 × 21.2 mm** | With the 4000 mAh cell. Its width and height are set by the panel |
+| Display | 133.0 × 107.1 × 15.0 mm, no usable battery space | 130.8 × 105.7 × 16.6 mm; **v0.9: 137.2 × 122.1 × 21.2 mm** | With the 4000 mAh cell. Its width and height are set by the panel |
 
 ## Part sizes used
 
@@ -41,6 +49,8 @@ Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones
 
 ## Print in this order
 
+0. **`single/1_screw_test`**: drive a screw through the small cover piece into each of the three holes (notches: 1 = 2.2, 2 = 2.4, 3 = 2.6 mm). If 2.4 splits or
+   strips, change `s_pilot` in `display.scad`. Then try to snap the rib off the cover piece: it must not peel.
 1. **`plate_0_screen_fit` first** (front frame and button strip). Lay the glass in the frame: it must drop in with about 2 mm free all round.
    For the remote, `remote_test`: on the plate, lay the dev board (pins up), 650 mAh cell, charger
    and mic in their pockets. Push the slide switch's body into the small slot. The round hole is 2 mm
@@ -51,21 +61,21 @@ Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones
    `remote.scad`; display → `gap` in `display.scad`. Then run `python3 check.py out`: it checks that nothing overlaps and that every
    rigid part can be put in, in order. `python3 export.py out` and `python3 plates.py` then write the display files and the plates.
 
-0.2 mm layers (0.12 for the keys), 4 walls, 5 top and bottom layers, 40 % infill (display back and tray: 100 %). No supports, except under the button cap (`remote_cap`). The files are already the right way up.
+0.2 mm layers (0.12 for the keys), 4 walls, 5 top and bottom layers, 40 % infill. **Display cover: floor thickness 3.0 mm. Tray: floor thickness 2.0 mm.** That makes the sheet solid under the ribs and posts; without it they stand on open infill and tear off. No supports, except under the button cap (`remote_cap`). The files are already the right way up.
 ### Ready-made plates for a 240 × 150 mm bed (MakerBot Replicator 2)
 
 `stl/plates/`, made by `plates.py`. Parts lie flat on the bed: **raft off, brim off**. Level the bed and clean it first. If the shell's corners
-lift, turn on a 5 mm brim in the slicer (there is about 6 mm to spare round plate 2), or set `BRIM = 5` in `plates.py`.
+lift, turn on a 5 mm brim in the slicer (there is no room for one on plate 2: use `stl/single/`), or set `BRIM = 5` in `plates.py`.
 
 **If parts lift off an unheated bed:** use `stl/single/` instead: one part per file with a 10 mm brim built in, printed on blue painter's tape
 wiped with isopropyl alcohol. Don't print on a textured PEI sheet made for a heated bed: cold PLA doesn't hold on it.
 
 | Plate | Parts | Size (mm) | Layer | Supports |
 |---|---|---|---|---|
-| 0 | Test: front frame, button strip | 132 × 137 × 18 | 0.2 | Off |
+| 0 | Test: front frame, button strip | 139 × 137 × 18 | 0.2 | Off |
 | 1 | Remote tub, lid, deck | 108 × 77 × 25 | 0.2 | Off |
-| 2 | Display shell, tray | 227 × 137 × 18 | 0.2 | Off |
-| 3 | Display back, stand | 183 × 137 × 25 | 0.2 | Off |
+| 2 | Display shell, tray | 234 × 137 × 18 | 0.2 | Off |
+| 3 | Display back, stand | 190 × 137 × 25 | 0.2 | Off |
 | 4 | 3 keys + 1 spare, 4 clamps + 1 spare | 24 × 61 × 6 | 0.12 | Off |
 | 5 | Remote button cap | 24 × 24 × 6 | 0.12 | On |
 
@@ -75,7 +85,7 @@ PLA softens at about 55–60 °C: **never leave either device in a car or in dir
 
 ## Hardware
 
-Display: 10 × #4 × 1/2" (12.7 mm) flat-head wood screws: 6 through the top and bottom edges into the cover, 4 for the clamps. **Never longer: past the tips are the glass and the battery.** Remote: 2 × M2 × 16 from below, 4 × M2 × 5 for the button board.
+Display: 10 × #4 × 1/2" (12.7 mm) flat-head wood screws: 6 through the cover into the shell, 4 for the clamps. **Never longer: past the tips are the glass and the battery.** Remote: 2 × M2 × 16 from below, 4 × M2 × 5 for the button board.
 Perfboard 27 × 28 mm, holes 21.8 × 23.2 mm apart, button in the middle. 0.5 and 1 mm foam tape, Kapton tape.
 
 ## Remote
@@ -109,7 +119,7 @@ Its own USB ports are inside: open the case and **unplug the cell** before using
 4. **Stop: is the 4000 mAh cell cleared?** Its seller's data must allow at least 2.04 A charging and list a built-in
    protection board (over-charge, over-current, short circuit). If not, leave the cell out and run from USB.
    Then: cell on 0.5 mm foam, wires at the top. Antenna flat on the cover above the ribbon, not over the cell.
-5. Cover on, then six screws lightly through the edges: three at the top, three at the bottom.
+5. Cover on, then six screws through it, three along the top and three along the bottom. By hand; stop when the head is level.
 
 **The 4000 mAh cell has bare wires.** Before it goes near the EE04: tape each end, fit a JST-PH plug, and do bench Stage 5
 (polarity with a meter, then the charge current). The EE04 may charge at about 2 A, 0.5 C for this cell; its label doesn't give a limit.

@@ -69,7 +69,7 @@ async function mesh(name, mat = pla) {
 
 // All parts come out of check.py in their assembled places: python3 check.py <this folder>/v6
 // v6/eink.png is the phone page's own preview of the display (web/preview.js).
-const D = { W: 137.2, H: 115.3, depth: 21.2, wl: 2.6, wb: 4.6, c: 3.3, aw: 119.232, ah: 88.32 };
+const D = { W: 137.2, H: 122.1, depth: 21.2, wl: 2.6, wb: 8.0, c: 3.3, aw: 119.232, ah: 88.32 };
 const tags = [];                                        // [text, object, point in part coordinates, side]
 const tag = (t, o, p, s = 'r') => tags.push([t, o, new THREE.Vector3(...p), s]);
 const steel = new THREE.MeshStandardMaterial({ color: 0xa9adb2, roughness: 0.3, metalness: 0.9 });
@@ -88,10 +88,10 @@ async function displayGroup(x = 0) {
   const tex = await new THREE.TextureLoader().loadAsync('v6/eink.png'); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(D.aw, D.ah), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
   scr.rotation.y = Math.PI; scr.position.set(D.W / 2, D.wb + D.c + 8.18 + D.ah / 2, 2.0 - 0.03 + 34 * x); g.add(scr);
-  for (const [sx, top] of [[4.6, 0], [78, 0], [109, 0], [4.6, 1], [70, 1], [109, 1]]) { const s = screw(12.7); s.position.set(D.W - D.wl - sx, top ? D.H + 16 * x : -16 * x, 13.8 + 176 * x); if (!top) s.rotation.x = Math.PI; g.add(s); }
+  for (const sx of [5.4, 66, 126.6]) for (const y of [4, D.H - 4]) { const s = screw(12.7); s.rotation.x = Math.PI / 2; s.position.set(D.W - D.wl - sx, y, D.depth + 205 * x); g.add(s); }
   for (const [hx, hy] of [[2.474, -3.9], [38.679, -3.9], [2.474, 83.9], [38.679, 83.9]]) { const s = screw(12.7); s.rotation.x = Math.PI / 2; s.position.set(D.W - D.wl - 129.5 + hx, D.wb + 96.1 - hy, 17.7 + 150 * x); g.add(s); }
   if (x) { tag('Front shell, face down', shell, [134, 4, 8]); tag('E-ink panel, face down', panel, [126, 4, 3]); tag('Tray', tray, [126, 4, 5]); tag('Three keys', keys, [0, 52, 14], 'l');
-    tag('EE04 display board', board, [10, 22, 11], 'l'); tag('Ribbon joiner', rib, [67, 22, 10], 't'); tag('4000 mAh battery', cell, [126, 14, 10]); tag('Back cover', back, [134, 4, 19]); tag('6 case screws', back, [25.6, -16, 13.8], 'l'); tag('4 board clamps', clamps, [8, 17, 17], 'l'); }
+    tag('EE04 display board', board, [10, 22, 11], 'l'); tag('Ribbon joiner', rib, [67, 22, 10], 't'); tag('4000 mAh battery', cell, [126, 14, 10]); tag('Back cover', back, [134, 4, 19]); tag('6 case screws', back, [129.2, 4, 45]); tag('4 board clamps', clamps, [8, 17, 17], 'l'); }
   return g;
 }
 async function remoteGroup(x = 0) {
@@ -127,7 +127,7 @@ if (scene === 'hero') { at(await seated(), -62, 0, 30); at(zUp(await remoteGroup
 else if (scene === 'display_back') { at(await seated(), -52, 0, 30); cam = camera([190, 150, -330], [0, 48, 0], 24); }
 else if (scene === 'display_exploded') {
   at(zUp(await displayGroup(1)), -D.W / 2, 45, D.H / 2);
-  cam = camera([-120, 330, 560], [0, 128, 0], 28);
+  cam = camera([-120, 330, 560], [0, 138, 0], 30);
 } else if (scene === 'inside') { const g = new THREE.Group(); for (const [n, m] of [['shell', pla], ['tray', pla], ['keys', pla], ['clamps', new THREE.MeshStandardMaterial({ color: 0x5a5f66, roughness: 0.6 })], ['p_board', mats.board], ['p_cell', mats.lipo], ['p_ribbon', ribbonM]]) g.add(await mesh('display_' + n, m));
   for (const [hx, hy] of [[2.474, -3.9], [38.679, -3.9], [2.474, 83.9], [38.679, 83.9]]) { const s = screw(12.7); s.rotation.x = Math.PI / 2; s.position.set(D.W - D.wl - 129.5 + hx, D.wb + 96.1 - hy, 17.7); g.add(s); }
   at(zUp(g), -D.W / 2, 0, D.H / 2); cam = camera([-60, 210, 170], [0, 4, 4], 30); }
