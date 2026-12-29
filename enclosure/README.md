@@ -15,7 +15,7 @@
 The old shell and cover are in `archive_v0.8/`. The remote is unchanged.
 
 **v0.9.2: new cover and a power slider, for the printed v0.9.1 shell and tray.** Not printed yet.
-- The first cover curled up at its corners and stood off the shell. `single/cover_with_edge` is printed **flat inside face down**, with a 12 mm hold-down edge built in, so any curl left
+- The first cover curled up at its corners and stood off the shell. `single/cover_with_edge` is printed **flat inside face down**, with a hold-down edge built in (12 mm, 9 mm on the long sides so the skirt fits the bed), so any curl left
   is pulled flat by the screws. No ribs or lip; a raised field outside stiffens it. Its holes fit pan-head #4 × 1/2" screws (head 5.4 mm, flat underneath).
 - The board sits about 0.8 mm higher than drawn and the switch lever ends inside the wall. `single/power_sliders_with_edge` carries it outside: two with a 3.2 mm
   knob, two with 2.8 mm. The fork is open upwards, so the board's height doesn't matter. Put it in from inside, before the board.
