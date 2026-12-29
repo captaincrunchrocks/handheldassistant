@@ -1,11 +1,11 @@
-# Cases: display v0.9.1, remote v0.6 (black PLA)
+# Cases: display v0.9.2, remote v0.6 (black PLA)
 
 **v0.9 changes how the display's cover is fixed.** Uses #4 × 1/2" flat-head wood screws (from the 347-piece kit, item 67621). Not printed yet.
 
 | v0.8, printed | v0.9 |
 |---|---|
 | Edge screws went in sideways, between the layers, into lugs on the cover: the lugs split and broke off | **No lugs.** Six screws go through the cover, straight down the layers of the 8 mm top and bottom walls |
-| Lip and lugs tore off the cover: the slicer had left open infill under them | Ribs 2.2 to 2.4 mm wide with a sloped foot, tied to the lip; **print the cover and tray with a solid floor** (settings below) |
+| Lip and lugs tore off the cover: the slicer had left open infill under them | Ribs 2.2 to 2.4 mm wide with a sloped foot, tied to the lip; **print the tray with a solid floor** (settings below) |
 | 2.2 mm pilot holes | 2.4 mm, with a lead-in. `1_screw_test` tries 2.2, 2.4 and 2.6 |
 
 | Glass free to move 2.3 mm each way, centred by eye with foam strips | **Sloped rim inside the frame.** The glass goes in with 2.3 mm free all round, slides down the slope and ends up centred with 0.4 mm free. No glue. Its corners touch nothing |
@@ -13,6 +13,15 @@
 
 **Shell and cover must both be v0.9.** Tray (better reprinted: wider feet, 2.4 mm holes), keys, clamps and stand of v0.8 fit. The case is 6.8 mm taller.
 The old shell and cover are in `archive_v0.8/`. The remote is unchanged.
+
+**v0.9.2: new cover and a power slider, for the printed v0.9.1 shell and tray.** Not printed yet.
+- The first cover curled up at its corners and stood off the shell. `single/cover_raft` is printed **flat inside face down, raft on**, so any curl left
+  is pulled flat by the screws. No ribs or lip; a raised field outside stiffens it. Its holes fit pan-head #4 × 1/2" screws (head 5.4 mm, flat underneath).
+- The board sits about 0.8 mm higher than drawn and the switch lever ends inside the wall. `single/power_sliders` carries it outside: two with a 3.2 mm
+  knob, two with 2.8 mm. The fork is open upwards, so the board's height doesn't matter. Put it in from inside, before the board.
+
+![power slider](previews/display_slider.png)
+
 
 | First print (v0.6.1) | Since v0.8 |
 |---|---|
@@ -66,7 +75,7 @@ Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones
    `remote.scad`; display → `gap` in `display.scad`. Then run `python3 check.py out`: it checks that nothing overlaps and that every
    rigid part can be put in, in order. `python3 export.py out` and `python3 plates.py` then write the display files and the plates.
 
-0.2 mm layers (0.12 for the keys), 4 walls, 5 top and bottom layers, 40 % infill. **Display cover: floor thickness 3.0 mm. Tray: floor thickness 2.0 mm.** That makes the sheet solid under the ribs and posts; without it they stand on open infill and tear off. No supports, except under the button cap (`remote_cap`). The files are already the right way up.
+0.2 mm layers (0.12 for the keys), 4 walls, 5 top and bottom layers, 40 % infill. **Tray: floor thickness 2.0 mm**, so that its posts don't stand on open infill and tear off. Display cover: raft on, floor and roof 1.0 mm. No supports, except under the button cap (`remote_cap`). The files are already the right way up.
 ### Ready-made plates for a 240 × 150 mm bed (MakerBot Replicator 2)
 
 `stl/plates/`, made by `plates.py`. Parts lie flat on the bed: **raft off, brim off**. Level the bed and clean it first. If the shell's corners
@@ -119,7 +128,7 @@ Its own USB ports are inside: open the case and **unplug the cell** before using
    lightly, never push the glass. From the front the picture must be centred. No glue.
 2. Strips of **1 mm soft foam** on the underside of the tray, 5 mm wide, 3 to 8 mm in from its edges: whole left, right and top edge, and the bottom edge
    except within 20 mm of the ribbon. The sticky side goes on the tray, never on the glass. Tray in, resting on the step in the shell, ribbon folded round its notch, joiner lying flat. Tape its corners.
-3. Three keys into their holes from inside, then the EE04 on its four pegs. Put a clamp at each corner, its foot on the board
+3. Three keys and the power slider into their holes from inside, fork open upwards, then the EE04 on its four pegs. Put a clamp at each corner, its foot on the board
    round the hole, and drive in one screw each until the head is level with the clamp. Stop there, then press each key: it must click and spring back. Fold the long ribbon once at 45° and lay it
    in the middle strip. No sharp creases.
 4. **Stop: is the 4000 mAh cell cleared?** Its seller's data must allow at least 2.04 A charging and list a built-in

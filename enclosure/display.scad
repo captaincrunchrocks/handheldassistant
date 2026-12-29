@@ -8,7 +8,7 @@
 // the real board has USB and buttons on its LEFT edge seen from its component side, USB at the top.
 // Inside corner is at (wl, wb).
 // Order from the front: shell, panel, 0.5 foam, tray (carries cell and board), back cover.
-// part = "assembly" | "shell" | "tray" | "back" | "key" | "stand" | "test" | "fit" | "clamp" | "clamps" | "p_panel" | "p_board" | "p_cell" | "p_ribbon" | "p_screws" | "joint"
+// part = "assembly" | "shell" | "tray" | "back" | "key" | "stand" | "test" | "fit" | "clamp" | "clamps" | "p_panel" | "p_board" | "p_cell" | "p_ribbon" | "p_screws" | "joint" | "slider" (k 3.2) | "slider_s" (k 2.8)
 part = "assembly";
 $fn = 48;
 
@@ -97,30 +97,45 @@ module tray() difference() {
   in() for (p = cl) translate([p[0], p[1], s_tip - 0.3]) cylinder(d = s_pilot, h = D);
   in() for (x = [61, 80], y = [40, 74]) translate([x, y, 0]) rb(2.4, 8, D, 1);                // tape or ties for the ribbon
 }
-// Rib with a 45 degree foot, so that it stands on more than its own width. f: foot on the low and the high side.
-module rib(x, y, w, h, f) { translate([x, y, -rib_h]) cube([w, h, rib_h + 0.1]);
-  v = w < h; hull() { translate([x, y, -1]) cube([w, h, 0.01]); translate([x - (v ? f[0] : 0), y - (v ? 0 : f[0]), 0]) cube([w + (v ? f[0] + f[1] : 0), h + (v ? 0 : f[0] + f[1]), 0.1]); } }
+// Cover, second design (the first one curled up at its corners and stood off the shell). Fits the v0.9.1 shell and tray.
+// Printed with its FLAT INSIDE face on the bed: if it curls, the corners now lift away from the shell, so the six screws
+// pull it flat and press the middle of the sides onto the shell. The raised field outside stiffens it; the stand needs the lower part thin.
+cov_t = 3.2; zi = D - back_t;          // sheet; inside face
+pan_seat = 1.6; pan_l = 10.5;          // pan-head screw [P]: head 5.4 x 1.7, thread 2.9, 10.5 under the head; plastic under the head
+module pan() { translate([0, 0, -1]) cylinder(d = 3.4, h = 9); translate([0, 0, pan_seat]) cylinder(d = 6.4, h = 9); }
 module back() difference() {
   union() {
-    translate([0, 0, D - back_t]) rb(W, H, back_t, 5.5);
-    in() translate([0, 0, D - back_t]) {
-      rib(8, 0.3, Li - 16, 2.2, [0, 1]); rib(8, Hi - 2.5, Li - 16, 2.2, [1, 0]); rib(0.3, 8, 1.8, Hi - 16, [0, 1]);   // locating lip
-      for (x = [57, 71, 84.6]) rib(x, 2, 2.4, Hi - 4, [1, 1]);                                 // ribs over the ribbon strip, tied into the lip
-      rib(57, 6, Li - 58, 2.4, [1, 1]);
-    }
+    translate([0, 0, zi]) rb(W, H, cov_t, 5.5);
+    translate([9, 32, zi + cov_t - 0.01]) hull() { rb(W - 18, H - 32 - 11, 0.01, 6); translate([1.6, 1.6, 1.6]) rb(W - 21.2, H - 32 - 14.2, 0.01, 4.4); }
   }
-  case_screw() { translate([0, 0, -1]) cylinder(d = s_free, h = back_t + 2); csk(); }
-  in() for (p = cl) translate([p[0] - 4.1, p[1] - (p[2] > 0 ? 9 : 4), 0]) cube([8.2, 13, cl_top + 0.3]);   // room for the clamps
-  in() translate([Li - 7.5, 2.3, 0]) cube([5, 5, D - back_t]);                                // and for the tray's corner post
-  in() for (j = [0:5]) translate([bx - 34 + j * 5, by - 62, 0]) rb(1.6, 26, D + 1, 0.79);
-  for (i = [0:4]) translate([14, H - 24 - i * 3.2, D - 0.5]) cube([52 - i * 9, 1.2, 1]);
+  in() for (p = bs) translate([p[0], p[1], zi]) pan();
+  in() translate([0, 0, zi - 1]) {     // pockets in the inside face
+    translate([bx - 34.5, by - 10.5, 0]) cube([12, 12, 2.4]);                                   // battery socket: the board sits higher than drawn
+    translate([cx + bay_w - 0.8, 6, 0]) cube([3.2, Hi - 12, 1.8]);                              // tray wall
+    for (q = [[3, 2.8], [3, Hi - 6.8], [Li - 7, 2.8]]) translate([q[0] - 0.8, q[1] - 0.8, 0]) cube([5.6, 5.6, 1.8]);   // tray posts
+  }
+  in() for (j = [0:5]) translate([bx - 34 + j * 5, by - 62, 0]) rb(1.6, 26, D + 9, 0.79);
 }
+// Power slider: goes in from inside before the board. Its fork is open towards the cover, so the lever drops in at any
+// height; the knob comes out through the shell's slot. k = knob height across the slot (4.0 drawn).
+lift = 0.8;                            // the board really sits this much higher than drawn [P]
+trav = 1.15;                           // lever's middle, each side of the switch's middle [P]
+module slider(k = 3.2) difference() {
+  union() {
+    translate([Li - 1.9, -5.5, -1.3]) cube([1.6, 11, 7.1]);
+    translate([Li - 1, 0, h_pwr]) sl(4.6, k, 1 + wl + 1);
+  }
+  translate([Li - 3, -0.95, 0.7]) cube([3.6, 1.9, 9]);
+  translate([Li - 3, -1.5, 4.6]) hull() { translate([0, 0.55, 0]) cube([3.6, 1.9, 0.1]); translate([0, 0, 1.3]) cube([3.6, 3, 0.1]); }   // lead-in for the lever
+  for (y = [-1.2, 0, 1.2]) translate([Li + wl + 0.6, y - 0.25, -3]) cube([2, 0.5, 9]);          // grip
+}
+module slider_at(s = 0) in() translate([0, by - pwr_y + s * trav, zb]) slider();
 // Ten-minute test of the screw joint: a piece of wall with three pilot holes (2.2, 2.4, 2.6; one, two, three notches) and a piece of cover.
 module joint() {
   difference() { cube([36, wb, D - back_t - 4]); for (i = [0:2]) translate([6 + 12 * i, wb / 2, 0]) { translate([0, 0, 2.5]) cylinder(d = 2.2 + 0.2 * i, h = 30); translate([0, 0, D - back_t - 4 - 0.6]) cylinder(d1 = 2.4, d2 = 3.8, h = 0.61);
     for (k = [0:i]) translate([(k - i / 2) * 2 - 0.5, -wb / 2 - 0.01, 3]) cube([1, 0.6, 9]); } }
   translate([0, wb + 5, 0]) difference() { union() { cube([36, 14, back_t]); translate([2, 10, 0]) cube([32, 2.2, back_t + rib_h]); }
-    for (i = [0:2]) translate([6 + 12 * i, 5, 0]) { translate([0, 0, -1]) cylinder(d = s_free, h = 9); csk(); } }
+    for (i = [0:2]) translate([6 + 12 * i, 5, 0]) pan(); }
 }
 module key() { cylinder(d = 6.6, h = 0.8); cylinder(d = 4.0, h = 0.8 + wl + 0.8); }
 module keys() in() for (k = key_y) translate([Li - 0.8, by - k, zb + h_key]) rotate([0, 90, 0]) key();
@@ -133,7 +148,7 @@ module clamp() difference() {
 module clamps() in() for (p = cl) translate([p[0], p[1], zb + 0.01]) mirror([0, p[2] > 0 ? 0 : 1, 0]) clamp();
 module scr() { cylinder(d = s_d, h = s_l); cylinder(d1 = 5.7, d2 = s_d, h = 1.65); }
 module p_screws() in() { for (p = cl) translate([p[0], p[1], cl_top]) mirror([0, 0, 1]) scr(); } 
-module p_case() case_screw() scr();
+module p_case() in() for (p = bs) translate([p[0], p[1], zi + pan_seat]) { cylinder(d = 5.4, h = 1.7); translate([0, 0, 1.5 - pan_l]) cylinder(d = 2.9, h = pan_l - 1.5); translate([0, 0, -pan_l]) cylinder(d1 = 0.5, d2 = 2.9, h = 1.51); }
 module stand() {
   sw = 104; sd = 62; sh = 25; t = 18;
   difference() {
@@ -150,7 +165,7 @@ module p_board() in() difference() {
     translate([bx - bw, by - bh, zc + stand_h]) cube([bw, bh, pcb]);
     translate([bx - 21, by - usb_y - 8.9, zb]) cube([21, 17.8, 4.4]); translate([bx - 6, by - usb_y - 4.5, zb + 1.1]) cube([7.5, 9, 3.2]);
     for (k = concat(key_y, [rst_y])) { translate([bx - 4.5, by - k - 2.25, zb]) cube([4.5, 4.5, 4]); translate([bx - 1, by - k, zb + h_key]) rotate([0, 90, 0]) cylinder(d = 1.8, h = 1 + act); }
-    translate([bx - 4, by - pwr_y - 4.5, zb]) cube([4, 9, 3.5]); translate([bx - 1, by - pwr_y - 3, zb + 1]) cube([3.1, 1.5, 1.5]);
+    translate([bx - 4, by - pwr_y - 4.5, zb]) cube([4, 9, 3.5]); translate([bx - 1, by - pwr_y + trav - 0.75, zb + 1.2]) cube([3.1, 1.5, 1.5]);
     translate([bx - 33, by - 9, zb]) cube([9, 8.5, h_parts]);                              // battery socket
     translate([bx - 38.7, by - 37.8, zb]) cube([5, 15.5, 2]); translate([bx - 38, by - 69.3, zb]) cube([5, 28.6, 2]);
   }
@@ -166,6 +181,6 @@ else if (part == "shell") shell(); else if (part == "tray") tray(); else if (par
 else if (part == "key") key(); else if (part == "keys") keys(); else if (part == "stand") stand();
 else if (part == "test") intersection() { shell(); translate([W - 11, 0, 0]) cube([20, H, D]); }      // the wall with all the holes
 else if (part == "fit") intersection() { shell(); cube([W, H, zt + 1.6]); }      // just the front frame: try the glass in it
-else if (part == "clamp") clamp(); else if (part == "clamps") clamps(); else if (part == "p_screws") { p_screws(); p_case(); } else if (part == "joint") joint(); else if (part == "p_panel") p_panel(); else if (part == "p_board") p_board(); else if (part == "p_cell") p_cell(); else if (part == "p_ribbon") p_ribbon();
+else if (part == "clamp") clamp(); else if (part == "clamps") clamps(); else if (part == "p_screws") { p_screws(); p_case(); } else if (part == "joint") joint(); else if (part == "slider") slider_at(1); else if (part == "slider_off") slider_at(-1); else if (part == "slider_s") in() translate([0, by - pwr_y, zb]) slider(2.8); else if (part == "p_panel") p_panel(); else if (part == "p_board") p_board(); else if (part == "p_cell") p_cell(); else if (part == "p_ribbon") p_ribbon();
 }
 echo(size = [W, H, D]);
