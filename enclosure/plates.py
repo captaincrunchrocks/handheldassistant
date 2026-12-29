@@ -74,8 +74,15 @@ for i, n in enumerate(['display_fit', 'display_test', 'display_shell', 'display_
     e = u.extents; assert e[0] <= BED[1] and e[1] <= BED[0] and abs(u.bounds[0][2]) < 1e-6, n
     u.export(f'stl/single/{i}_{n[8:]}_brim.stl'); print(n, 'x'.join(f'{v:.1f}' for v in e), 'mm with brim, watertight', u.is_watertight)
 m = trimesh.load('stl/display_joint.stl'); assert m.is_watertight and m.bounds[0][2] == 0; m.export('stl/single/1_screw_test.stl')
-# The cover goes on a raft (its inside face is down, so the marks are hidden); no brim. Sliders: two with the 3.2 mm knob, two with 2.8.
-m = trimesh.load('stl/display_back.stl'); assert m.is_watertight; m.export('stl/single/cover_raft.stl')
-S = [trimesh.load(f'stl/display_{n}.stl') for n in ('slider', 'slider', 'slider_s', 'slider_s')]
-for i, s in enumerate(S): assert s.is_watertight; s.apply_translation([i * 14 + (i > 1) * 8, 0, 0])
-trimesh.util.concatenate(S).export('stl/single/power_sliders.stl')
+# Cover and sliders with their hold-down edge built in: 12 mm round the cover, 5 mm round each slider, none in the slider's fork.
+def edged(name, w):
+    m = trimesh.load(f'stl/{name}.stl'); o = outline(m); full = Polygon(o.exterior) if w > 5 else o.convex_hull
+    ring = full.buffer(w).difference(full.difference(o)).difference(o.buffer(-0.3))
+    ring = max(ring.geoms, key=lambda g: g.area) if ring.geom_type == 'MultiPolygon' else ring
+    if w <= 5: ring = full.buffer(w).difference(full.difference(o).buffer(-0.05).buffer(0.04))      # flat bottom, no pockets: a whole sheet, open at the fork
+    u = trimesh.boolean.union([m, trimesh.creation.extrude_polygon(ring, THICK)], engine='manifold'); u.apply_translation(-u.bounds[0])
+    assert u.is_watertight and u.body_count == 1 and u.volume > m.volume, name; return u
+u = edged('display_back', 12); assert u.extents[0] <= BED[1] and u.extents[1] <= BED[0]; u.export('stl/single/cover_with_edge.stl'); print('cover', u.extents.round(1))
+S = [edged(f'display_{n}', 5) for n in ('slider', 'slider', 'slider_s', 'slider_s')]
+for i, s in enumerate(S): s.apply_translation([i * 20 + (i > 1) * 8, 0, 0])
+u = trimesh.util.concatenate(S); u.export('stl/single/power_sliders_with_edge.stl'); print('sliders', u.extents.round(1), u.body_count)

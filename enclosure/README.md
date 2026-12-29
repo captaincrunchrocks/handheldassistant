@@ -15,9 +15,9 @@
 The old shell and cover are in `archive_v0.8/`. The remote is unchanged.
 
 **v0.9.2: new cover and a power slider, for the printed v0.9.1 shell and tray.** Not printed yet.
-- The first cover curled up at its corners and stood off the shell. `single/cover_raft` is printed **flat inside face down, raft on**, so any curl left
+- The first cover curled up at its corners and stood off the shell. `single/cover_with_edge` is printed **flat inside face down**, with a 12 mm hold-down edge built in, so any curl left
   is pulled flat by the screws. No ribs or lip; a raised field outside stiffens it. Its holes fit pan-head #4 × 1/2" screws (head 5.4 mm, flat underneath).
-- The board sits about 0.8 mm higher than drawn and the switch lever ends inside the wall. `single/power_sliders` carries it outside: two with a 3.2 mm
+- The board sits about 0.8 mm higher than drawn and the switch lever ends inside the wall. `single/power_sliders_with_edge` carries it outside: two with a 3.2 mm
   knob, two with 2.8 mm. The fork is open upwards, so the board's height doesn't matter. Put it in from inside, before the board.
 
 ![power slider](previews/display_slider.png)
@@ -75,7 +75,7 @@ Photo sizes are good to about ±0.5 mm on small parts and ±1.5 mm on large ones
    `remote.scad`; display → `gap` in `display.scad`. Then run `python3 check.py out`: it checks that nothing overlaps and that every
    rigid part can be put in, in order. `python3 export.py out` and `python3 plates.py` then write the display files and the plates.
 
-0.2 mm layers (0.12 for the keys), 4 walls, 5 top and bottom layers, 40 % infill. **Tray: floor thickness 2.0 mm**, so that its posts don't stand on open infill and tear off. Display cover: raft on, floor and roof 1.0 mm. No supports, except under the button cap (`remote_cap`). The files are already the right way up.
+0.2 mm layers (0.12 for the keys), 4 walls, 5 top and bottom layers, 40 % infill. **Tray: floor thickness 2.0 mm**, so that its posts don't stand on open infill and tear off. Display cover: raft off (its hold-down edge is in the file), floor and roof 1.0 mm. No supports, except under the button cap (`remote_cap`). The files are already the right way up.
 ### Ready-made plates for a 240 × 150 mm bed (MakerBot Replicator 2)
 
 `stl/plates/`, made by `plates.py`. Parts lie flat on the bed: **raft off, brim off**. Level the bed and clean it first. If the shell's corners
